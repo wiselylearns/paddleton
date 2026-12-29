@@ -23,8 +23,9 @@ const colors = g => `--c1:${g.art.from}66;--c2:${g.art.to}66`;
 const playable = g => !!P.views[g.id];
 const skel = (n, h) => Array.from({ length: n }, () => `<div class="h-skel" style="height:${h}px"></div>`).join('');
 const state = (title, msg, retry) => `<div class="h-state"><b>${esc(title)}</b><span>${esc(msg)}</span>${retry ? '<button class="h-second" data-act="retry">Try again</button>' : ''}</div>`;
-const avatar = () => { const u = P.tgApp() && P.tgApp().initDataUnsafe && P.tgApp().initDataUnsafe.user, n = P.displayName() || 'P';
-  return `<div class="h-av">${u && u.photo_url ? `<img src="${esc(u.photo_url)}" alt="" onerror="this.remove()">` : ''}${esc(n.replace('@', '').charAt(0).toUpperCase())}</div>`; };
+const avatar = () => { const u = P.tgApp() && P.tgApp().initDataUnsafe && P.tgApp().initDataUnsafe.user, n = P.displayName() || 'P', ch = esc(n.replace('@', '').charAt(0).toUpperCase());
+  // A photo replaces the letter completely (never both). If the photo fails to load, the letter takes its place.
+  return u && u.photo_url ? `<div class="h-av photo"><img src="${esc(u.photo_url)}" alt="" onerror="this.parentNode.classList.remove('photo');this.parentNode.textContent='${ch}'"></div>` : `<div class="h-av">${ch}</div>`; };
 const nf = n => Number(n).toLocaleString('en-US');
 function loadGames() {
   S.gamesErr = false;
