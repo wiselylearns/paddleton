@@ -76,7 +76,7 @@ function telegramUser(initData) {
   } catch (e) { return null; }
 }
 // Marks a Telegram player as seen and messageable, and counts them as new the first time.
-const touchCmds = who => who && who.id.startsWith('tg:') ? [['SADD', USERS, who.id.slice(3)], ['ZADD', SEEN, String(Date.now()), who.id.slice(3)], ['HSETNX', JOINED, who.id.slice(3), String(Date.now())], ...(who.first ? [['HSET', NAMES, who.id.slice(3), who.first]] : [])] : [];
+const touchCmds = who => who && who.id.startsWith('tg:') ? [['SADD', USERS, who.id.slice(3)], ['HDEL', 'blocked', who.id.slice(3)], ['ZADD', SEEN, String(Date.now()), who.id.slice(3)], ['HSETNX', JOINED, who.id.slice(3), String(Date.now())], ...(who.first ? [['HSET', NAMES, who.id.slice(3), who.first]] : [])] : [];
 
 /* ---------- player data ---------- */
 // Removes a player's scores from every board. `id` looks like "tg:123" or "g:abcdef".
@@ -85,7 +85,7 @@ async function clearScores(id) { await redis(clearScoresCmds(id)); }
 // Removes everything we hold about a player (used for "delete my data" and the admin Delete button).
 async function deletePlayer(id) {
   const cmds = [...clearScoresCmds(id), ['HDEL', 'names', id], ['HDEL', 'nameov', id], ['DEL', 'p:stats:' + id], ['DEL', 'p:ach:' + id], ['DEL', 'p:ledger:' + id], ['ZREM', 'p:xp', id]];
-  if (id.startsWith('tg:')) { const n = id.slice(3); cmds.push(['SREM', USERS, n], ['HDEL', NAMES, n], ['ZREM', SEEN, n], ['HDEL', JOINED, n], ['HDEL', 'refby', n], ['HDEL', 'refcounts', n]); }
+  if (id.startsWith('tg:')) { const n = id.slice(3); cmds.push(['SREM', USERS, n], ['HDEL', NAMES, n], ['ZREM', SEEN, n], ['HDEL', JOINED, n], ['HDEL', 'refby', n], ['HDEL', 'refcounts', n], ['HDEL', 'blocked', n]); }
   await redis(cmds);
 }
 
@@ -142,7 +142,7 @@ async function sendMany(people, content, host, budgetMs) {
     outs.forEach((o, k) => { t[o]++; if (o === 'gone') gone.push(grp[k].id); }); done += grp.length;
     const wait = 1050 - (Date.now() - t0); if (wait > 0 && i + 25 < people.length) await sleep(wait);
   }
-  if (gone.length) await redis(gone.map(id => ['SREM', USERS, id]));
+  if (gone.length) await redis(gone.flatMap(id => [['SREM', USERS, id], ['HSET', 'blocked', id, String(Date.now())]]));   // remembered so the admin can list who blocked the bot
   return Object.assign(t, { done });
 }
 async function nameOf(ids) {

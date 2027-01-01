@@ -27,7 +27,7 @@ module.exports = async (req, res) => {
     const mcm = update.my_chat_member;
     if (mcm && mcm.chat && mcm.chat.type === 'private' && store) {
       const ok = mcm.new_chat_member && mcm.new_chat_member.status === 'member', id = String(mcm.chat.id);
-      await redis(ok ? [['SADD', USERS, id], ['HSETNX', JOINED, id, String(Date.now())], ['ZADD', SEEN, String(Date.now()), id]] : [['SREM', USERS, id]]).catch(() => {});
+      await redis(ok ? [['SADD', USERS, id], ['HSETNX', JOINED, id, String(Date.now())], ['ZADD', SEEN, String(Date.now()), id], ['HDEL', 'blocked', id]] : [['SREM', USERS, id], ['HSET', 'blocked', id, String(Date.now())]]).catch(() => {});
     }
     const msg = update.message;
     const text = msg && typeof msg.text === 'string' ? msg.text.trim() : '';

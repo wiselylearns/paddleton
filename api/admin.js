@@ -37,14 +37,23 @@ module.exports = async (req, res) => {
     /* ---------- stats ---------- */
     if (b.action === 'stats') {
       const days = Array.from({ length: 14 }, (_, i) => day(now - (13 - i) * 864e5));
-      const [users, a1, a7, a30, joinedFlat, digN, snN, banned, inbox, bc, refVals, ...clears] = await redis([
+      const [users, a1, a7, a30, joinedFlat, digN, snN, banned, inbox, bc, refVals, blockedN, ...clears] = await redis([
         ['SCARD', USERS], ['ZCOUNT', SEEN, String(now - 864e5), '+inf'], ['ZCOUNT', SEEN, String(now - 7 * 864e5), '+inf'], ['ZCOUNT', SEEN, String(now - 30 * 864e5), '+inf'],
-        ['HVALS', JOINED], ['ZCARD', BOARD.dig], ['ZCARD', BOARD.snake], ['SCARD', 'banned'], ['ZCARD', 'inboxz'], ['LLEN', 'bchist'], ['HVALS', 'refcounts'],
+        ['HVALS', JOINED], ['ZCARD', BOARD.dig], ['ZCARD', BOARD.snake], ['SCARD', 'banned'], ['ZCARD', 'inboxz'], ['LLEN', 'bchist'], ['HVALS', 'refcounts'], ['HLEN', 'blocked'],
         ...days.map(d => ['GET', 'stat:clears:dig:' + d]), ...days.map(d => ['GET', 'stat:clears:snake:' + d])]);
       const joined = joinedFlat.map(Number), perDay = {}; joined.forEach(t => { const d = day(t); perDay[d] = (perDay[d] || 0) + 1; });
       return ok(res, { users, active1: a1, active7: a7, active30: a30, new7: joined.filter(t => t >= now - 7 * 864e5).length, new30: joined.filter(t => t >= now - 30 * 864e5).length,
-        digPlayers: digN, snakePlayers: snN, banned, inbox, broadcasts: bc, referrals: refVals.reduce((a, v) => a + Number(v), 0), referrers: refVals.length,
+        digPlayers: digN, snakePlayers: snN, banned, blocked: blockedN, inbox, broadcasts: bc, referrals: refVals.reduce((a, v) => a + Number(v), 0), referrers: refVals.length,
         days: days.map((d, i) => ({ day: d, joined: perDay[d] || 0, dig: Number(clears[i] || 0), snake: Number(clears[14 + i] || 0) })) });
+    }
+
+    /* ---------- who blocked the bot ---------- */
+    if (b.action === 'blocked') {
+      const [flat] = await redis([['HGETALL', 'blocked']]);
+      const rows = []; for (let i = 0; i < flat.length; i += 2) rows.push({ id: flat[i], ts: Number(flat[i + 1]) });
+      rows.sort((x, y) => y.ts - x.ts); const top = rows.slice(0, 200);
+      const [nm, nm2] = top.length ? await redis([['HMGET', 'tgnames', ...top.map(r => r.id)], ['HMGET', 'names', ...top.map(r => 'tg:' + r.id)]]) : [[], []];
+      return ok(res, { total: rows.length, rows: top.map((r, i) => ({ id: r.id, name: nm2[i] || nm[i] || '', ts: r.ts })) });
     }
 
     /* ---------- players and moderation ---------- */

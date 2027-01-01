@@ -115,6 +115,7 @@ th{color:var(--mute);font-weight:500}
     <section data-tab="stats" class="tabpane" hidden>
       <div class="card"><div class="row"><h2 style="flex:1">Stats</h2><button class="alt sm" id="sreload">Refresh</button></div><div class="grid" id="sgrid"></div></div>
       <div class="card"><h2>Last 14 days</h2><table id="stable"></table></div>
+      <div class="card"><h2>Blocked the bot</h2><p class="note">People who blocked the bot or deleted the chat. They can't receive your messages. If they unblock it or message the bot again, they leave this list. Only blocks since this feature was added are recorded.</p><div class="list" id="blist"></div></div>
     </section>
 
     <!-- INBOX -->
@@ -200,7 +201,7 @@ const say = (el, text, cls) => { el.className = 'note ' + (cls || ''); el.textCo
 /* ---------- tabs ---------- */
 const TABS = [['send', 'Send'], ['players', 'Players'], ['stats', 'Stats'], ['inbox', 'Inbox'], ['history', 'History'], ['season', 'Season'], ['bot', 'Bot'], ['tools', 'Tools']];
 $('tabs').innerHTML = TABS.map(t => `<button data-t="${t[0]}">${t[1]}</button>`).join('');
-const loaders = { players: () => Promise.all([loadBoard(), loadRefs()]), stats: loadStats, inbox: loadInbox, history: loadHistory, season: loadSeasons, bot: loadBot, tools: loadErrors };
+const loaders = { players: () => Promise.all([loadBoard(), loadRefs()]), stats: () => Promise.all([loadStats(), loadBlocked()]), inbox: loadInbox, history: loadHistory, season: loadSeasons, bot: loadBot, tools: loadErrors };
 function openTab(name) {
   document.querySelectorAll('.tabpane').forEach(p => { p.hidden = p.dataset.tab !== name; });
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === name));
@@ -297,10 +298,14 @@ $('plist').onclick = async e => {
 async function loadStats() {
   const s = await api('stats'), c = (n, l) => `<div class="stat"><b>${fmtNum(n)}</b><span>${l}</span></div>`;
   $('sgrid').innerHTML = c(s.users, 'players who can be messaged') + c(s.active1, 'active in 24 h') + c(s.active7, 'active in 7 days') + c(s.active30, 'active in 30 days') + c(s.new7, 'new in 7 days') + c(s.new30, 'new in 30 days')
-    + c(s.digPlayers, 'Dig Breaker players') + c(s.snakePlayers, 'Snake players') + c(s.referrals, 'friends invited (' + s.referrers + ' inviters)') + c(s.banned, 'banned') + c(s.inbox, 'messages in inbox') + c(s.broadcasts, 'broadcasts sent');
+    + c(s.digPlayers, 'Dig Breaker players') + c(s.snakePlayers, 'Snake players') + c(s.referrals, 'friends invited (' + s.referrers + ' inviters)') + c(s.blocked || 0, 'blocked the bot') + c(s.banned, 'banned') + c(s.inbox, 'messages in inbox') + c(s.broadcasts, 'broadcasts sent');
   $('stable').innerHTML = '<tr><th>Day</th><th>New</th><th>Dig clears</th><th>Snake clears</th></tr>' + s.days.slice().reverse().map(d => `<tr><td>${d.day.slice(5)}</td><td>${d.joined}</td><td>${d.dig}</td><td>${d.snake}</td></tr>`).join('');
 }
-$('sreload').onclick = () => loadStats().catch(e => alert(e.message));
+async function loadBlocked() {
+  const r = await api('blocked');
+  $('blist').innerHTML = r.rows.length ? r.rows.map(x => `<div class="item"><div class="top"><b>${esc(x.name || 'Unknown name')}</b><span class="note">${ago(x.ts)}</span></div><div class="note">Telegram ID ${esc(x.id)} · ${new Date(x.ts).toLocaleDateString()}</div></div>`).join('') + (r.total > r.rows.length ? `<p class="note">Showing the latest ${r.rows.length} of ${r.total}.</p>` : '') : '<p class="note ok">Nobody has blocked the bot.</p>';
+}
+$('sreload').onclick = () => Promise.all([loadStats(), loadBlocked()]).catch(e => alert(e.message));
 
 /* ---------- inbox ---------- */
 async function loadInbox() {
