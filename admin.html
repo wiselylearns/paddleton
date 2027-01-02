@@ -366,8 +366,8 @@ function download(name, text, type) { const a = document.createElement('a'); a.h
 async function doExport() { say($('exmsg'), 'Preparing…'); const r = await api('export'); say($('exmsg'), 'Ready.', 'ok'); return r; }
 $('exjson').onclick = async () => { try { const r = await doExport(); download('paddleton-backup-' + r.exportedAt.slice(0, 10) + '.json', JSON.stringify(r, null, 1), 'application/json'); } catch (e) { say($('exmsg'), e.message, 'err'); } };
 $('excsv').onclick = async () => {
-  try { const r = await doExport(), dig = Object.fromEntries(r.boards.dig), sn = Object.fromEntries(r.boards.snake), q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-    const rows = [['telegram_id', 'first_name', 'joined', 'last_seen', 'dig_points', 'snake_points'].join(',')].concat(r.users.map(u => [u.id, q(u.name), u.joined ? new Date(Number(u.joined)).toISOString() : '', u.seen ? new Date(Number(u.seen)).toISOString() : '', dig['tg:' + u.id] || 0, sn['tg:' + u.id] || 0].join(',')));
+  try { const r = await doExport(), dig = Object.fromEntries(r.boards.dig), sn = Object.fromEntries(r.boards.snake), bk = Object.fromEntries(r.boards.blocks || []), q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const rows = [['telegram_id', 'first_name', 'joined', 'last_seen', 'dig_points', 'snake_points', 'block_drop_points'].join(',')].concat(r.users.map(u => [u.id, q(u.name), u.joined ? new Date(Number(u.joined)).toISOString() : '', u.seen ? new Date(Number(u.seen)).toISOString() : '', dig['tg:' + u.id] || 0, sn['tg:' + u.id] || 0, bk['tg:' + u.id] || 0].join(',')));
     download('paddleton-players-' + r.exportedAt.slice(0, 10) + '.csv', rows.join('\n'), 'text/csv'); } catch (e) { say($('exmsg'), e.message, 'err'); }
 };
 async function loadErrors() { const r = await api('errors'); $('elist').innerHTML = r.errors.length ? r.errors.map(x => `<div class="item"><div class="top"><b>${esc(x.where)}</b><span class="note">${ago(x.ts)}</span></div><div class="note">${esc(x.msg)}</div></div>`).join('') : '<p class="note ok">No errors logged.</p>'; }
