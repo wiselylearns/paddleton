@@ -3,6 +3,7 @@
 // (for example cron-job.org) at  https://YOUR-SITE/api/cron?key=YOUR_CRON_SECRET  every 5 minutes.
 // Env var: CRON_SECRET (any long random string).
 const { redis, hasRedis, same, segmentPeople, sendMany, logError } = require('./_lib');
+const { runReminders } = require('./_reminders');
 
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -38,6 +39,9 @@ module.exports = async (req, res) => {
       await redis([['HSET', 'jobs', id, JSON.stringify(j)]]);
       report.push({ id, status: j.status, sent: j.sent, total: j.total });
     }
-    return res.status(200).json({ ok: true, report });
+    // Streak reminders run after scheduled broadcasts, with whatever time is left (at least a few seconds).
+    let reminders = null;
+    try { reminders = await runReminders(host, Math.max(5000, 27000 - (Date.now() - started))); } catch (e) { await logError('reminders', e); reminders = { error: 'reminder error' }; }
+    return res.status(200).json({ ok: true, report, reminders });
   } catch (e) { await logError('cron', e); return res.status(500).json({ error: 'cron error' }); }
 };

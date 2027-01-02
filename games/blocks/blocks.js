@@ -21,6 +21,7 @@ try { best = Number(JSON.parse(localStorage.getItem(KEY) || '{}').best) || 0; } 
 const saveBest = () => { try { localStorage.setItem(KEY, JSON.stringify({ best })); } catch (e) {} };
 
 let state = 'menu';   // menu | ready | play | pause | clear | over
+let holds = 0, mega = 0, maxCombo = 0;
 let grid, cur, hold, canHold, queue, bag, score, lines, level, pieces, activeMs, lockMs, lockMoves, dropAcc, clearRows, clearMs, readyMs = 0,
   last = performance.now(), lastRes = null, screen = null, stack = [], run = null, softBlock = false, shake = 0, combo = 0, chain = false, resumeTo = 'play', owner = null;
 const held = { btn: false, key: false, drag: false };
@@ -69,7 +70,7 @@ const rid = () => { try { return Array.from(crypto.getRandomValues(new Uint8Arra
 function newRun() {
   grid = Array.from({ length: ROWS }, () => Array(COLS).fill(null)); bag = []; queue = []; while (queue.length < 5) queue.push(nextKind());
   hold = null; score = 0; lines = 0; level = 1; pieces = 0; activeMs = 0; clearRows = null; clearMs = 0; lastRes = null; cur = null;
-  parts.length = 0; pops.length = 0; shake = 0; softBlock = false; combo = 0; chain = false; owner = null; run = { sid: rid(), done: false };
+  parts.length = 0; pops.length = 0; shake = 0; softBlock = false; combo = 0; chain = false; owner = null; run = { sid: rid(), done: false }; holds = 0; mega = 0; maxCombo = 0;
   clearPending(); hud(); state = 'ready'; readyMs = 1500; last = performance.now(); blip(330, .08);
 }
 // Header numbers stay short enough for a 320px phone: 9,999 then 12.3K, 123K, 1.2M
@@ -102,7 +103,7 @@ function hard() {
 function doHold() {
   if (state !== 'play' || !canHold) return; const k = cur.k;
   if (hold) { const h = hold; hold = k; spawn(h); } else { hold = k; spawn(); }
-  canHold = false; blip(400, .04); hap('light');
+  canHold = false; holds++; blip(400, .04); hap('light');
 }
 const anyHeld = () => held.btn || held.key || held.drag;
 function release(what) { held[what] = false; if (!anyHeld()) softBlock = false; }
@@ -113,12 +114,12 @@ function lock() {
   if (full.length) {
     clearRows = full; clearMs = 0; state = 'clear'; burst(full, cur.k); cur = null;
     blip(660, .12, 'square', .05, 200 + full.length * 120);
-    if (full.length === 4) { pop('MEGA CLEAR', '#B8F36B'); hap('success'); kick(9); blip(880, .25, 'square', .05, 300); } else { hap('medium'); kick(2 + full.length); }
+    if (full.length === 4) { mega++; pop('MEGA CLEAR', '#B8F36B'); hap('success'); kick(9); blip(880, .25, 'square', .05, 300); } else { hap('medium'); kick(2 + full.length); }
   } else { combo = 0; hap('light'); hud(); spawn(); }   // a piece that clears nothing ends the combo (the 4-line chain survives, like back-to-back)
 }
 function finishClear() {
   const n = clearRows.length, lv = level; grid = grid.filter((_, y) => !clearRows.includes(y)); while (grid.length < ROWS) grid.unshift(Array(COLS).fill(null));
-  score += BS.clearScore(n, level, combo, chain); combo++; chain = n === 4; lines += n; level = 1 + Math.floor(lines / 10); clearRows = null; hud(); state = 'play'; last = performance.now();
+  score += BS.clearScore(n, level, combo, chain); combo++; chain = n === 4; lines += n; maxCombo = Math.max(maxCombo, combo); level = 1 + Math.floor(lines / 10); clearRows = null; hud(); state = 'play'; last = performance.now();
   if (level > lv) { pop('LEVEL ' + level, '#8B7CFF'); blip(740, .2, 'square', .04, 260); }
   spawn();
 }
@@ -134,11 +135,11 @@ function burst(rows, kind) {
 function pop(text, color) { if (pops.length < 4) pops.push({ text, color, t: 0, dur: 1000 }); }   // a queue: only pops[0] is shown, so popups never overlap
 
 /* ---------- finish ---------- */
-function result(fin) { return { score, lines, level, pieces, secs: Math.max(5, Math.round(activeMs / 1000)), fresh: score > best, status: score > 0 && pieces >= 4 ? 'sending' : 'none', sid: run && run.sid, fin }; }
+function result(fin) { return { score, lines, level, pieces, holds, mega, combo: maxCombo, secs: Math.max(5, Math.round(activeMs / 1000)), fresh: score > best, status: score > 0 && pieces >= 4 ? 'sending' : 'none', sid: run && run.sid, fin }; }
 function finalize() {   // one place that ends a run: game over, quit, restart, leaving. Safe to call twice.
   if (!run || run.done) return null; run.done = true; clearPending();
   const res = result(); if (res.fresh) { best = res.score; saveBest(); } lastRes = res; hud();
-  if (res.status === 'sending') submit({ sid: run.sid, score: res.score, lines: res.lines, pieces: res.pieces, secs: res.secs }, res);
+  if (res.status === 'sending') submit({ sid: run.sid, score: res.score, lines: res.lines, pieces: res.pieces, secs: res.secs, level: res.level, mega: res.mega, combo: res.combo, holds: res.holds }, res);
   return res;
 }
 function gameOver() {
@@ -148,7 +149,7 @@ function gameOver() {
 function abandon() { if (run && !run.done && (state === 'play' || state === 'pause' || state === 'clear')) { finalize(); } }
 function snapshot() {   // in case the app is closed while paused, the run is sent next time
   if (!run || run.done || pieces < 4 || score < 1) return;
-  try { localStorage.setItem(PKEY, JSON.stringify({ sid: run.sid, score, lines, pieces, secs: Math.max(5, Math.round(activeMs / 1000)) })); } catch (e) {}
+  try { localStorage.setItem(PKEY, JSON.stringify({ sid: run.sid, score, lines, pieces, secs: Math.max(5, Math.round(activeMs / 1000)), level, mega, combo: maxCombo, holds })); } catch (e) {}
 }
 function clearPending() { try { localStorage.removeItem(PKEY); } catch (e) {} }
 
@@ -317,6 +318,7 @@ function showOver(r) {
     <p class="sub">${r.lines} ${r.lines === 1 ? 'line' : 'lines'} · level ${r.level} · ${r.secs}s. ${r.fresh && r.score ? '<b>New best!</b>' : 'Best: ' + best.toLocaleString()}</p>
     <p class="sub" id="bRank"></p>
     <div class="menu"><button class="btn xl" data-act="restart">Play again</button>
+      <button class="btn alt" data-act="challenge">Challenge a friend</button>
       <div class="grid2"><button class="btn alt" data-act="share">Share</button><button class="btn alt" data-act="board">Leaderboard</button>
       <button class="btn alt" data-act="menu">Block Drop menu</button><button class="btn alt" data-act="hub">Main menu</button></div></div><div id="bMini"></div></div>`);
   paint(r);
@@ -328,6 +330,7 @@ ov.addEventListener('click', e => {
     case 'play': case 'restart': abandon(); hideOv(); newRun(); break;
     case 'board': go(showBoard); break;
     case 'how': go(showHow); break;
+    case 'challenge': { const r = lastRes || {}; P.challengeFriend({ game: 'blocks', score: r.score || 0, lines: r.lines || 0, level: r.level || 0, rank: r.rank || 0 }); break; }
     case 'share': P.share(lastRes && lastRes.score ? `I scored ${lastRes.score.toLocaleString()} in Block Drop on Paddleton (${lastRes.lines} lines). Can you beat me?` : 'Play Block Drop and more on Paddleton!'); break;
     case 'sound': P.setMuted(!P.isMuted()); b.textContent = 'Sound: ' + (P.isMuted() ? 'Off' : 'On'); break;
     case 'back': (stack.pop() || showHome)(); break;

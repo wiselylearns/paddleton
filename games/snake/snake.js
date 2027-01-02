@@ -251,6 +251,7 @@ function showOver(r) {
     <p class="sub">${r.bites} ${r.bites === 1 ? 'bite' : 'bites'} in ${r.secs}s on ${SPEEDS[speed].name}. ${r.fresh && r.bites ? '<b>New best!</b>' : 'Best: ' + best[speed].toLocaleString()}</p>
     <p class="sub" id="sRank"></p><div id="sMini"></div>
     <div class="menu"><button class="btn xl" data-act="restart">Play again</button>
+      <button class="btn alt" data-act="challenge">Challenge a friend</button>
       <div class="grid2"><button class="btn alt" data-act="share">Share</button><button class="btn alt" data-act="board">Leaderboard</button>
       <button class="btn alt" data-act="menu">Snake menu</button><button class="btn alt" data-act="hub">Main menu</button></div></div></div>`);
   paint(r);
@@ -260,6 +261,7 @@ function showFail(r) {
   showOv(`<div class="card"><h2>Crashed</h2>
     <p class="sub">Level ${lv + 1}, ${cfg.name}: ${r.bites} of ${cfg.goal} bites. Gates let you slip through to the other side. Use them to dodge the blocks.</p>
     <div class="menu"><button class="btn xl" data-act="restart">Try again</button>
+      <button class="btn alt" data-act="challenge">Challenge a friend</button>
       <div class="grid2"><button class="btn alt" data-act="levels">Levels</button><button class="btn alt" data-act="menu">Snake menu</button></div>
       <button class="btn alt" data-act="hub">← Main menu</button></div></div>`);
 }
@@ -271,6 +273,7 @@ function showWin(r) {
     <p class="sub">Level ${lv + 1}, ${cfg.name} on ${SPEEDS[speed].name}: ${cfg.goal} bites in ${r.secs}s. ${r.fresh ? '<b>New best for this level!</b>' : 'Best: ' + (lvBest[lv] || 0).toLocaleString()}</p>
     <p class="sub" id="sRank"></p><div id="sMini"></div>
     <div class="menu">${more ? '<button class="btn xl" data-act="next">Next level</button>' : ''}
+      <button class="btn alt" data-act="challenge">Challenge a friend</button>
       <div class="grid2"><button class="btn alt" data-act="restart">Replay</button><button class="btn alt" data-act="share">Share</button>
       <button class="btn alt" data-act="board">Leaderboard</button><button class="btn alt" data-act="levels">Levels</button>
       <button class="btn alt" data-act="menu">Snake menu</button><button class="btn alt" data-act="hub">Main menu</button></div></div></div>`);
@@ -291,6 +294,7 @@ ov.addEventListener('click', e => {
     case 'speed': speed = b.dataset.k; save(); showDifficulty(); break;
     case 'board': go(showBoard); break;
     case 'how': go(showHow); break;
+    case 'challenge': { const r = lastRes || {}; P.challengeFriend({ game: 'snake', score: r.p || 0, rank: r.rank || 0 }); break; }
     case 'share': P.share(!lastRes ? 'Play Snake and more on Paddleton!' : lastRes.kind === 'win' ? `I cleared level ${lastRes.lv + 1} of Snake on Paddleton with ${lastRes.p.toLocaleString()} points. Can you beat me?` : lastRes.kind === 'endless' && lastRes.bites ? `I scored ${lastRes.p.toLocaleString()} points in Snake on Paddleton. Can you beat me?` : 'Play Snake and more on Paddleton!'); break;
     case 'sound': P.setMuted(!P.isMuted()); b.textContent = 'Sound: ' + (P.isMuted() ? 'Off' : 'On'); break;
     case 'back': (stack.pop() || showHome)(); break;

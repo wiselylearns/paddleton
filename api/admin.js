@@ -3,6 +3,7 @@
 const { redis, tg, adminAuth, USERS, NAMES, SEEN, JOINED, BOARD, UNION, REF_BONUS, WELCOME_BONUS, REF_MAX, day, logError, deletePlayer, clearScores, validContent, sendOne, sendMany, SEGMENTS, nameOf } = require('./_lib');
 
 const Progress = require('./_progress/engine');
+const Reminders = require('./_reminders');
 const PID = /^(tg|g):[A-Za-z0-9]{1,40}$/;
 const ok = (res, o) => res.status(200).json(o || { ok: true });
 const bad = (res, msg) => res.status(400).json({ error: msg });
@@ -161,6 +162,8 @@ module.exports = async (req, res) => {
     }
 
     /* ---------- errors and bot setup ---------- */
+    if (b.action === 'reminders') return ok(res, await Reminders.reminderInfo());
+    if (b.action === 'reminders_set') { await redis([b.on ? ['DEL', Reminders.CFG] : ['SET', Reminders.CFG, 'off']]); return ok(res, await Reminders.reminderInfo()); }
     if (b.action === 'errors') { const [l] = await redis([['LRANGE', 'errlog', '0', '49']]); return ok(res, { errors: l.map(x => { try { return JSON.parse(x); } catch (e) { return null; } }).filter(Boolean) }); }
     if (b.action === 'clear_errors') { await redis([['DEL', 'errlog']]); return ok(res); }
     if (b.action === 'bot_status') {

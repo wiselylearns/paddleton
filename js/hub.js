@@ -110,7 +110,10 @@ function renderChallenges() {
 /* ---------- Profile ---------- */
 function renderProfile() {
   main.innerHTML = `<div class="h-player">${avatar()}<div class="who"><b>${esc(P.displayName())}</b><span class="sub">Paddleton player</span></div></div>${skel(1, 90)}${skel(2, 70)}`;
-  P.profile(true).then(p => {
+  P.profile(true).then(async p => {
+    if (S.tab !== 'profile' || S.sub) return;
+    S.prof = p;
+    if (p && P.inTg()) { try { const rr = await fetch('/api/share?reminders=1', { headers: { 'x-init-data': P.tgApp().initData } }); if (rr.ok) p.reminders = await rr.json(); } catch (e) {} }
     if (S.tab !== 'profile' || S.sub) return;
     if (!p || p.error || (!p.games && !p.enabled)) { main.innerHTML = state('Could not load your profile', 'Check your connection and try again.', true); return; }
     const l = p.level, on = p.enabled, game = id => { const g = gameById(id); return g ? g.title : id; };
@@ -121,7 +124,9 @@ function renderProfile() {
       ${on ? `<div class="h-sec"><h3>Achievements</h3><button class="h-link" data-tab="challenges">${p.achievements.filter(a => a.unlocked).length}/${p.achievements.length} ›</button></div><div class="plist">${p.achievements.filter(a => a.unlocked).slice(0, 3).map(achRow).join('') || '<span class="sub">Nothing unlocked yet. Play a game to earn your first.</span>'}</div>` : ''}
       <div class="h-sec"><h3>Settings</h3></div>
       <button class="h-second" data-act="invite">Invite friends · earn points</button>
-      <div class="grid2"><button class="h-second" data-act="share">Share</button><button class="h-second" data-act="sound">Sound: ${P.isMuted() ? 'Off' : 'On'}</button></div>`;
+      <button class="h-second" data-act="challenge">Challenge a friend</button>
+      <div class="grid2"><button class="h-second" data-act="share">Share</button><button class="h-second" data-act="sound">Sound: ${P.isMuted() ? 'Off' : 'On'}</button></div>
+      ${p.reminders && p.reminders.available ? `<button class="h-second" data-act="reminders">Streak reminders: ${p.reminders.on ? 'On' : 'Off'}</button>` : ''}`;
   });
 }
 function renderInvite() {
@@ -165,6 +170,8 @@ el.addEventListener('click', e => {
   if (a === 'invite') return go('profile', 'invite');
   if (a === 'copylink') return P.copy(P.inviteLink(), 'Link copied.');
   if (a === 'share') return P.share('Play Dig Breaker, Snake and more on Paddleton. Can you top the leaderboard?');
+  if (a === 'challenge') { const best = Math.max(0, ...(((S.prof && S.prof.games && S.prof.games.by) || []).map(g => Number(g.score) || 0))); const top = (((S.prof && S.prof.games && S.prof.games.by) || []).slice().sort((x, y) => y.score - x.score)[0]); return P.challengeFriend({ game: top && top.score > 0 ? top.id : 'all', score: best }); }
+  if (a === 'reminders') { const on = b.textContent.includes('Off'); b.disabled = true; return fetch('/api/share', { method: 'POST', headers: { 'content-type': 'application/json', 'x-init-data': (P.tgApp() && P.tgApp().initData) || '' }, body: JSON.stringify({ action: 'reminders', on }) }).then(r => r.json()).then(j => { b.disabled = false; if (j && j.available) b.textContent = 'Streak reminders: ' + (j.on ? 'On' : 'Off'); }).catch(() => { b.disabled = false; P.toast('Could not change reminders.'); }); }
   if (a === 'sound') { P.setMuted(!P.isMuted()); b.textContent = 'Sound: ' + (P.isMuted() ? 'Off' : 'On'); }
 });
 P.views.hub = { enter() { if (P.goHome) { P.goHome = false; S.tab = 'home'; S.sub = null; } render(); } };

@@ -472,6 +472,7 @@ function showWin(stars,pts,secs){
     <p class="sub" id="rankLine"></p>
     <div id="miniBoard"></div>
     <div class="menu">${next?'<button class="btn xl" data-act="next">Next level</button>':''}
+      <button class="btn alt" data-act="challenge">Challenge a friend</button>
       <div class="grid2"><button class="btn alt" data-act="restart">Replay</button><button class="btn alt" data-act="share">Share</button><button class="btn alt" data-act="board">Leaderboard</button><button class="btn alt" data-act="worlds">Levels</button><button class="btn alt" data-act="home">Dig menu</button></div>
       <button class="btn alt" data-act="hub">← Main menu</button></div></div>`);
   paintRank();
@@ -481,6 +482,7 @@ function showLose(){
   showOv(`<div class="card"><h2>Out of balls</h2>
     <p class="sub">You dug ${Math.round(cleared/total*100)}% of the ${Math.round(L.target*100)}% needed. Catch the ×3 orbs to snowball.</p>
     <div class="menu"><button class="btn xl" data-act="restart">Try again</button>
+      <button class="btn alt" data-act="challenge">Challenge a friend</button>
       <div class="grid2"><button class="btn alt" data-act="worlds">Levels</button><button class="btn alt" data-act="home">Dig menu</button></div>
       <button class="btn alt" data-act="hub">← Main menu</button></div></div>`);
 }
@@ -501,6 +503,7 @@ ov.addEventListener('click',e=>{
     case 'board': go(showBoard); break;
     case 'style': go(showStyle); break;
     case 'how': go(showHow); break;
+    case 'challenge': Paddle.challengeFriend({game:'dig',score:lastResult&&lastResult.pts||0,level:levelIdx+1,rank:lastResult&&lastResult.rank||0}); break;
     case 'share': share(); break;
     case 'sound': toggleSound(); b.textContent='Sound: '+(muted?'Off':'On'); break;
     case 'back': (stack.pop()||showHome)(); break;

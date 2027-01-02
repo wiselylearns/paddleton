@@ -103,6 +103,45 @@ function share(text) {
 })();
 const inviteStats = () => fetch('/api/refer', { headers: { 'x-init-data': (tgApp() && tgApp().initData) || '' } }).then(r => { if (!r.ok) throw 0; return r.json(); });
 
+
+/* ---------- Challenge a friend: share a score card ---------- */
+// Inside Telegram: asks the server to prepare a message with a pixel score card (Bot API savePreparedInlineMessage), then opens
+// Telegram's chat picker with shareMessage. If that is not possible, falls back to the normal share link, the phone's share sheet, or copying.
+const GAME_TITLES = { dig: 'Dig Breaker', snake: 'Snake', blocks: 'Block Drop', all: 'Paddleton' };
+function challengeText(o) {
+  const g = GAME_TITLES[o.game] || 'Paddleton';
+  return o.score > 0 ? 'I scored ' + Number(o.score).toLocaleString('en-US') + ' in ' + (o.game === 'all' ? 'Paddleton' : g) + ' on Paddleton 🕹️ Can you beat me?' : 'Come play ' + g + ' on Paddleton 🕹️';
+}
+function fallbackShare(text) {
+  const tg = tgApp(), link = inviteLink();
+  if (tg && tg.initData && tg.openTelegramLink) { tg.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(text)); return; }
+  if (navigator.share) { navigator.share({ title: 'Paddleton', text, url: link }).catch(() => {}); return; }
+  copy(text + ' ' + link, 'Challenge copied. Paste it to a friend.');
+}
+const shareHeaders = () => ({ 'content-type': 'application/json', 'x-init-data': (tgApp() && tgApp().initData) || '', 'x-guest-id': guest.id });
+let sharing = false;
+async function challengeFriend(o) {
+  o = o || {};
+  const num = v => Math.max(0, Math.round(Number(v) || 0));
+  const info = { game: GAME_TITLES[o.game] ? o.game : 'all', score: num(o.score), lines: num(o.lines), level: num(o.level), rank: num(o.rank) };
+  const text = challengeText(info), tg = tgApp();
+  const canPrepare = tg && tg.initData && typeof tg.shareMessage === 'function' && (!tg.isVersionAtLeast || tg.isVersionAtLeast('8.0'));
+  if (!canPrepare) {
+    // still tell the server a challenge was shared, for the achievement (fire and forget)
+    if (info.score > 0) fetch('/api/share', { method: 'POST', headers: shareHeaders(), body: JSON.stringify(info) }).then(r => r.ok ? r.json() : null).then(j => { if (j && j.progress) showProgress(j.progress); }).catch(() => {});
+    return fallbackShare(text);
+  }
+  if (sharing) return; sharing = true;
+  try {
+    const r = await fetch('/api/share', { method: 'POST', headers: shareHeaders(), body: JSON.stringify(info) });
+    const j = r.ok ? await r.json() : null;
+    if (j && j.progress) showProgress(j.progress);
+    if (!j || !j.ok || !j.id) { sharing = false; return fallbackShare(text); }
+    tg.shareMessage(j.id, () => { sharing = false; });
+    setTimeout(() => { sharing = false; }, 4000);
+  } catch (e) { sharing = false; fallbackShare(text); }
+}
+
 /* progression: XP, levels, achievements, daily challenges. The server decides everything; this only displays it. */
 let profCache = null;
 function profile(force) {
@@ -142,7 +181,7 @@ function view(name) {
 }
 
 window.Paddle = {
-  guest, save, tgApp, inTg, tgName, esc, api, boardRows, fetchBests, loadBoard, nameField, toast, share, copy, profile, showProgress, inviteLink, inviteStats, BOT_LINK: BASE_LINK, view, views,
+  guest, save, tgApp, inTg, tgName, esc, api, boardRows, fetchBests, loadBoard, nameField, toast, share, copy, profile, challengeFriend, showProgress, inviteLink, inviteStats, BOT_LINK: BASE_LINK, view, views,
   isMuted: () => muted, returning: seen, displayName: () => (inTg() ? tgName() : guest.name), setMuted, onSound: f => soundListeners.push(f),
 };
 })();

@@ -115,6 +115,7 @@ th{color:var(--mute);font-weight:500}
     <section data-tab="stats" class="tabpane" hidden>
       <div class="card"><div class="row"><h2 style="flex:1">Stats</h2><button class="alt sm" id="sreload">Refresh</button></div><div class="grid" id="sgrid"></div></div>
       <div class="card"><h2>Last 14 days</h2><table id="stable"></table></div>
+      <div class="card"><div class="row"><h2 style="flex:1">Streak reminders</h2><button class="alt sm" id="remtoggle">Turn off</button></div><p class="note" id="remstate">Loading…</p><div class="grid" id="remgrid"></div><table id="remtable"></table></div>
       <div class="card"><h2>Blocked the bot</h2><p class="note">People who blocked the bot or deleted the chat. They can't receive your messages. If they unblock it or message the bot again, they leave this list. Only blocks since this feature was added are recorded.</p><div class="list" id="blist"></div></div>
     </section>
 
@@ -201,7 +202,7 @@ const say = (el, text, cls) => { el.className = 'note ' + (cls || ''); el.textCo
 /* ---------- tabs ---------- */
 const TABS = [['send', 'Send'], ['players', 'Players'], ['stats', 'Stats'], ['inbox', 'Inbox'], ['history', 'History'], ['season', 'Season'], ['bot', 'Bot'], ['tools', 'Tools']];
 $('tabs').innerHTML = TABS.map(t => `<button data-t="${t[0]}">${t[1]}</button>`).join('');
-const loaders = { players: () => Promise.all([loadBoard(), loadRefs()]), stats: () => Promise.all([loadStats(), loadBlocked()]), inbox: loadInbox, history: loadHistory, season: loadSeasons, bot: loadBot, tools: loadErrors };
+const loaders = { players: () => Promise.all([loadBoard(), loadRefs()]), stats: () => Promise.all([loadStats(), loadBlocked(), loadReminders()]), inbox: loadInbox, history: loadHistory, season: loadSeasons, bot: loadBot, tools: loadErrors };
 function openTab(name) {
   document.querySelectorAll('.tabpane').forEach(p => { p.hidden = p.dataset.tab !== name; });
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === name));
@@ -305,6 +306,16 @@ async function loadBlocked() {
   const r = await api('blocked');
   $('blist').innerHTML = r.rows.length ? r.rows.map(x => `<div class="item"><div class="top"><b>${esc(x.name || 'Unknown name')}</b><span class="note">${ago(x.ts)}</span></div><div class="note">Telegram ID ${esc(x.id)} · ${new Date(x.ts).toLocaleDateString()}</div></div>`).join('') + (r.total > r.rows.length ? `<p class="note">Showing the latest ${r.rows.length} of ${r.total}.</p>` : '') : '<p class="note ok">Nobody has blocked the bot.</p>';
 }
+async function loadReminders() {
+  const r = await api('reminders'), c = (n, l) => `<div class="stat"><b>${fmtNum(n)}</b><span>${l}</span></div>`;
+  $('remstate').textContent = r.on ? 'On. Sent once a day by the daily cron to players whose streak of 2+ days ends at 00:00 UTC.' : 'Off: ' + r.why + '.';
+  $('remtoggle').textContent = r.on || r.why === 'switched off in admin' ? (r.on ? 'Turn off' : 'Turn on') : 'Turn on';
+  $('remtoggle').disabled = !r.on && r.why !== 'switched off in admin';
+  $('remtoggle').dataset.on = r.on ? '1' : '0';
+  $('remgrid').innerHTML = c(r.sent, 'reminders sent') + c(r.optedOut, 'players opted out') + c(r.failed, 'failed') + c(r.gone, 'could not be reached');
+  $('remtable').innerHTML = '<tr><th>Day</th><th>Eligible</th><th>Sent</th><th>Failed</th></tr>' + (r.recent.map(x => `<tr><td>${esc(x.day)}</td><td>${x.eligible}</td><td>${x.sent}</td><td>${x.failed}</td></tr>`).join('') || '<tr><td colspan="4">No reminders sent yet.</td></tr>');
+}
+$('remtoggle').onclick = async () => { try { await api('reminders_set', { on: $('remtoggle').dataset.on !== '1' }); await loadReminders(); } catch (e) { alert(e.message); } };
 $('sreload').onclick = () => Promise.all([loadStats(), loadBlocked()]).catch(e => alert(e.message));
 
 /* ---------- inbox ---------- */

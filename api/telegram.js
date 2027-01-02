@@ -8,7 +8,7 @@ const { firstOf } = { firstOf: u => (u && String(u.first_name || u.username || '
 const INTRO = 'Welcome to Paddleton, your pixel arcade.\n\n'
   + 'A growing collection of quick pixel games, all in one place. Pick a game, beat your best score and see how you stack up against other players.\n\n'
   + 'Earn points and rank up the leaderboard.';
-const HELP = 'Paddleton commands\n\n/play  open the game\n/leaderboard  see the top players\n/help  show this message\n/deleteme  delete your data\n\n'
+const HELP = 'Paddleton commands\n\n/play  open the game\n/leaderboard  see the top players\n/help  show this message\n/deleteme  delete your data\n/stopreminders  stop streak reminders\n/reminders  turn streak reminders back on\n\n'
   + 'Got a question or an idea? Just type it here and the Paddleton team will read it.\n\n'
   + 'Privacy: Paddleton stores your Telegram ID, first name and scores to run the leaderboard and to send you game news. Send /deleteme to remove them.';
 const BUTTON = 'Play Paddleton';
@@ -28,6 +28,13 @@ module.exports = async (req, res) => {
     if (mcm && mcm.chat && mcm.chat.type === 'private' && store) {
       const ok = mcm.new_chat_member && mcm.new_chat_member.status === 'member', id = String(mcm.chat.id);
       await redis(ok ? [['SADD', USERS, id], ['HSETNX', JOINED, id, String(Date.now())], ['ZADD', SEEN, String(Date.now()), id], ['HDEL', 'blocked', id]] : [['SREM', USERS, id], ['HSET', 'blocked', id, String(Date.now())]]).catch(() => {});
+    }
+    // Buttons under a streak reminder.
+    const cq = update.callback_query;
+    if (cq && cq.data === 'remind_off' && cq.from) {
+      if (store) await redis([['SADD', 'remindoff', String(cq.from.id)]]).catch(() => {});
+      await tg('answerCallbackQuery', { callback_query_id: cq.id, text: 'Streak reminders are off. Send /reminders to turn them back on.' });
+      if (cq.message && cq.message.chat) await tg('editMessageReplyMarkup', { chat_id: cq.message.chat.id, message_id: cq.message.message_id, reply_markup: { inline_keyboard: cq.message.reply_markup && cq.message.reply_markup.inline_keyboard ? cq.message.reply_markup.inline_keyboard.filter(row => !row.some(b => b.callback_data === 'remind_off')) : [] } }).catch(() => {});
     }
     const msg = update.message;
     const text = msg && typeof msg.text === 'string' ? msg.text.trim() : '';
@@ -52,6 +59,12 @@ module.exports = async (req, res) => {
           out = ids.length ? 'Top players on Paddleton\n\n' + ids.map((_, i) => (i + 1) + '. ' + (names[i] || 'Player') + '  ' + Number(flat[i * 2 + 1]).toLocaleString('en-US')).join('\n') : 'No scores yet. Be the first!';
         }
         await tg('sendMessage', { chat_id: id, text: out, reply_markup: playBtn });
+      } else if (cmd === 'stopreminders') {
+        if (store) await redis([['SADD', 'remindoff', id]]);
+        await tg('sendMessage', { chat_id: id, text: 'Streak reminders are off. You will not get streak reminders any more. Send /reminders to turn them back on.' });
+      } else if (cmd === 'reminders') {
+        if (store) await redis([['SREM', 'remindoff', id]]);
+        await tg('sendMessage', { chat_id: id, text: 'Streak reminders are on. We will remind you when a streak of 2 days or more is about to end.', reply_markup: playBtn });
       } else if (cmd === 'deleteme') {
         if (arg === 'confirm' && store) { await deletePlayer('tg:' + id); await tg('sendMessage', { chat_id: id, text: 'Done. Your scores and data were deleted. You can play again any time to start fresh.' }); }
         else await tg('sendMessage', { chat_id: id, text: 'This deletes your scores and data from Paddleton. To confirm, send:\n/deleteme confirm' });

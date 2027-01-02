@@ -30,8 +30,8 @@ async function afterScore(who, game) {
   if (who.id.startsWith('tg:')) await rewardReferral(who.id.slice(3)).catch(() => {});
 }
 // Progression never blocks a score: any failure here is logged and the score response goes out without it.
-async function progress(who, game, body, pts, pb, rank, lines) {
-  try { return await Progress.award(who, { game, sid: body.sid, pts, pb, rank, lines }); } catch (e) { await logError('progress', e); return null; }
+async function progress(who, game, body, pts, pb, rank, lines, blocks) {
+  try { return await Progress.award(who, { game, sid: body.sid, pts, pb, rank, lines, blocks }); } catch (e) { await logError('progress', e); return null; }
 }
 const minute = () => Math.floor(Date.now() / 60000);
 
@@ -69,6 +69,15 @@ module.exports = async (req, res) => {
         if (pieces > t * 6 + 6) return bad('too many pieces for the time played');
         if (lines * 10 > pieces * 4) return bad('too many lines for the pieces played');
         if (score > BlocksScoring.maxScore(lines, pieces)) return bad('score is higher than these lines and pieces can earn');
+        // Optional run details from newer game versions, used only for achievements. Older versions send none and are accepted as before.
+        // A detail that is missing or does not fit the run is ignored, never a reason to reject the score.
+        const opt = (v, max) => (v === undefined || v === null || v === '' || !Number.isInteger(Number(v)) || Number(v) < 0 || Number(v) > max) ? null : Number(v);
+        const bd = {};
+        const bLevel = opt(body.level, 301), bMega = opt(body.mega, 750), bCombo = opt(body.combo, 3000), bHolds = opt(body.holds, 30000);
+        if (bLevel !== null && bLevel === BlocksScoring.levelOf(lines)) bd.level = bLevel;
+        if (bMega !== null && bMega * 4 <= lines) bd.mega = bMega;
+        if (bCombo !== null && bCombo <= lines) bd.combo = Math.min(bCombo, 5) === bCombo || bCombo >= 5 ? Math.min(bCombo, 99) : bCombo;
+        if (bHolds !== null && bHolds <= pieces) bd.holds = bHolds;
         const [old] = await redis([['ZSCORE', BOARD.blocks, who.id]]);
         const pb = old !== null && score > Number(old);
         // GT: only raise the stored best, so two runs finishing at the same moment can never overwrite a higher score with a lower one.
@@ -76,7 +85,7 @@ module.exports = async (req, res) => {
         const [stored, rank] = await redis([['ZSCORE', BOARD.blocks, who.id], ['ZREVRANK', BOARD.blocks, who.id]]);
         const best = stored === null ? score : Number(stored);
         await afterScore(who, 'blocks');
-        return res.status(200).json({ rank: rank + 1, total: best, score, best, progress: score >= 300 ? await progress(who, 'blocks', body, score, pb, rank + 1, lines) : null });
+        return res.status(200).json({ rank: rank + 1, total: best, score, best, progress: score >= 300 ? await progress(who, 'blocks', body, score, pb, rank + 1, lines, bd) : null });
       }
       if (game === 'snake') {
         let field, pts;
