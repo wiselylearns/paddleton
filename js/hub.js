@@ -48,7 +48,7 @@ function homeGames() {
   const card = g => `<button class="h-game" style="${colors(g)}" data-game="${g.id}"><span class="ic">${logo(g)}</span><span class="t"><b>${esc(g.title)}</b><span>${esc(g.tagline)}</span></span><span class="h-go">›</span></button>`;
   return `<div class="h-feat" style="${colors(f)}"><span class="h-badge">${esc(f.badge || 'Featured')}</span><span class="pic">${logo(f)}</span><div class="txt"><b class="h-title">${esc(f.title)}</b><span class="sub">${esc(f.tagline)}</span>
       <div class="grid2"><button class="h-primary" data-play="${f.id}">${playable(f) ? 'Play now' : 'Coming soon'}</button><button class="h-second" data-game="${f.id}">Details</button></div></div></div>
-    <div class="h-sec"><h3>All games</h3></div><div class="plist">${[f].concat(rest).map(card).join('')}</div>`;
+    <div class="h-sec"><h3>All games</h3></div><div class="plist">${S.games.map(card).join('')}</div>`;
 }
 function renderHome() {
   main.innerHTML = `<div id="hHead">${homeHead(null)}</div><div id="hGames" style="display:flex;flex-direction:column;gap:14px">${homeGames()}</div><div id="hDaily"></div>`;

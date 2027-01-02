@@ -13,5 +13,5 @@ const GAMES = [
     description: 'Falling pieces, one endless run. Slide and rotate them into full lines, hold a piece for later and watch the speed climb every 10 lines. Your best run counts on the leaderboard.',
     meta: 'Endless · best run', art: { from: '#8B7CFF', to: '#B8F36B', icon: ['............', '..aa........', '..aa.dd.....', '......dd....', '............', '.a..........', '.aaa..wwww..', 'dddddaaaadd.'] } },
 ];
-// The featured game goes first and is marked; the rest keep their order.
-module.exports = GAMES.map(g => g.id === FEATURED.id ? Object.assign({}, g, { featured: true, badge: FEATURED.badge || '' }) : g).sort((a, b) => (b.featured ? 1 : 0) - (a.featured ? 1 : 0));
+// The featured game is marked for the hero spot; every list keeps the games in their release order.
+module.exports = GAMES.map(g => g.id === FEATURED.id ? Object.assign({}, g, { featured: true, badge: FEATURED.badge || '' }) : g);
