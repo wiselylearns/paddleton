@@ -66,9 +66,6 @@ function telegramUser(initData) {
   const params = new URLSearchParams(initData);
   const hash = params.get('hash'); if (!hash) return null;
   params.delete('hash');
-  // Bot API 8.0 added a `signature` field (for third-party checks). Telegram does not include it in the hash,
-  // so it must be left out here too, otherwise every Telegram player fails the check and is treated as a guest.
-  params.delete('signature');
   const check = [...params.entries()].map(([k, v]) => k + '=' + v).sort().join('\n');
   const secret = crypto.createHmac('sha256', 'WebAppData').update(BOT_TOKEN).digest();
   const calc = crypto.createHmac('sha256', secret).update(check).digest('hex');
