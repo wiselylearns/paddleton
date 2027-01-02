@@ -24,7 +24,7 @@ function todaysChallenges(d) {   // one per difficulty, the same for every playe
   return ['easy', 'medium', 'hard'].map(df => { const pool = C.CHALLENGES.filter(c => c.difficulty === df); return pool.length ? pool[hash(d + df) % pool.length] : null; }).filter(Boolean);
 }
 function chProgress(ch, dh) {
-  const v = ch.type === 'plays' ? Number(dh.plays || 0) : ch.type === 'pbs' ? Number(dh.pbs || 0) : ch.type === 'score' ? Number(dh.score || 0) : Object.keys(dh).filter(k => k.startsWith('g_')).length;
+  const v = ch.type === 'plays' ? Number(dh.plays || 0) : ch.type === 'pbs' ? Number(dh.pbs || 0) : ch.type === 'score' ? Number(dh.score || 0) : ch.type === 'lines' ? Number(dh.lines || 0) : Object.keys(dh).filter(k => k.startsWith('g_')).length;
   return Math.min(v, ch.target);
 }
 function met(c, s) {
@@ -33,12 +33,13 @@ function met(c, s) {
     case 'games_all': return s.gamesAll;
     case 'pbs': return s.pbs >= c.n;
     case 'streak': return s.streak >= c.n;
+    case 'lines': return s.lines >= c.n;
     case 'rank': return s.rank != null && s.rank <= c.max;
   }
   return false;
 }
 
-// ev: { game, sid, pts, pb, rank }
+// ev: { game, sid, pts, pb, rank, lines? }
 async function award(who, ev) {
   if (!enabled()) return null;
   const id = who.id, d = day(), sid = String(ev.sid || '');
@@ -47,7 +48,9 @@ async function award(who, ev) {
   if (fresh !== 'OK') return null;
   const { sk, ak, lk } = keys(id), dk = dayKey(id, d), ck = chKey(id, d);
   const A = [['HINCRBY', sk, 'plays', '1'], ['HINCRBY', sk, 'g:' + ev.game, '1']];
+  const ln = Math.max(0, Math.min(3000, Math.round(Number(ev.lines)) || 0));
   if (ev.pb) A.push(['HINCRBY', sk, 'pbs', '1']);
+  if (ln) A.push(['HINCRBY', sk, 'lines', String(ln)], ['HINCRBY', dayKey(id, d), 'lines', String(ln)]);
   A.push(['HINCRBY', dk, 'plays', '1'], ['HINCRBY', dk, 'pbs', ev.pb ? '1' : '0'], ['HINCRBY', dk, 'score', String(Math.max(0, Math.round(ev.pts) || 0))],
     ['HSETNX', dk, 'g_' + ev.game, '1'], ['EXPIRE', dk, '259200'], ['HGETALL', sk], ['HGETALL', dk], ['HGETALL', ak], ['HGETALL', ck]);
   const r = await redis(A), n = r.length;
@@ -55,13 +58,13 @@ async function award(who, ev) {
   const before = Math.max(0, Number(st.xp || 0));
 
   const aw = [];
-  if (Number(dh.plays) <= C.CAPS.session) aw.push({ type: 'session', amt: C.XP.session, label: 'Level cleared' });
+  if (Number(dh.plays) <= C.CAPS.session) aw.push({ type: 'session', amt: C.XP.session, label: ev.game === 'blocks' ? 'Run finished' : 'Level cleared' });
   if (ev.pb && Number(dh.pbs) <= C.CAPS.pb) aw.push({ type: 'pb', amt: C.XP.pb, label: 'New personal best' });
   if (newFlag === 1 && Object.keys(dh).filter(k => k.startsWith('g_')).length >= 2) aw.push({ type: 'newgame', amt: C.XP.newGame, label: 'Tried a different game' });
 
   let streak = Number(st.streak || 0);
   if (st.last !== d) streak = st.last === day(Date.now() - 864e5) ? streak + 1 : 1;
-  const stats = { plays: Number(st.plays || 0), pbs: Number(st.pbs || 0), streak, rank: ev.rank, gamesAll: C.GAMES.every(g => Number(st['g:' + g] || 0) > 0) };
+  const stats = { plays: Number(st.plays || 0), pbs: Number(st.pbs || 0), streak, rank: ev.rank, lines: Number(st.lines || 0), gamesAll: C.GAMES.every(g => Number(st['g:' + g] || 0) > 0) };
 
   const cands = [];   // achievements and challenges that look completed; the HSETNX below decides who really wins a race
   C.ACHIEVEMENTS.forEach(a => { if (!have[a.id] && met(a.cond, stats)) cands.push({ kind: 'ach', def: a, cmd: ['HSETNX', ak, a.id, String(Date.now())] }); });
@@ -86,14 +89,15 @@ async function award(who, ev) {
 // Everything the Profile screen needs, in two Redis round trips.
 async function profile(who) {
   const id = who.id, d = day(), { sk, ak } = keys(id);
-  const [st, ac, dh, dc, dig, snake, bonus, name] = await redis([['HGETALL', sk], ['HGETALL', ak], ['HGETALL', dayKey(id, d)], ['HGETALL', chKey(id, d)], ['ZSCORE', 'lb', id], ['ZSCORE', 'lb:snake', id], ['ZSCORE', 'lb:bonus', id], ['HGET', 'names', id]]);
+  const [st, ac, dh, dc, dig, snake, bonus, name, blocks] = await redis([['HGETALL', sk], ['HGETALL', ak], ['HGETALL', dayKey(id, d)], ['HGETALL', chKey(id, d)], ['ZSCORE', 'lb', id], ['ZSCORE', 'lb:snake', id], ['ZSCORE', 'lb:bonus', id], ['HGET', 'names', id], ['ZSCORE', 'lb:blocks', id]]);
   const s = obj(st), have = obj(ac), dayH = obj(dh), done = obj(dc);
-  const total = Number(dig || 0) + Number(snake || 0) + Number(bonus || 0);
+  const scoreOf = { dig: Number(dig || 0), snake: Number(snake || 0), blocks: Number(blocks || 0) };
+  const total = scoreOf.dig + scoreOf.snake + scoreOf.blocks + Number(bonus || 0);
   let rank = null; if (total > 0) { const [c] = await redis([['ZCOUNT', 'lb:all', '(' + total, '+inf']]); rank = Number(c) + 1; }
   const xp = Math.max(0, Number(s.xp || 0));
   const last = s.last, streak = last === d || last === day(Date.now() - 864e5) ? Number(s.streak || 0) : 0;
   return { enabled: enabled(), name: name || who.name || 'Player', xp, level: levelInfo(xp), streak, rank, total,
-    games: { total: Number(s.plays || 0), pbs: Number(s.pbs || 0), by: C.GAMES.map(g => ({ id: g, plays: Number(s['g:' + g] || 0), score: g === 'dig' ? Number(dig || 0) : Number(snake || 0) })) },
+    games: { total: Number(s.plays || 0), pbs: Number(s.pbs || 0), by: C.GAMES.map(g => ({ id: g, plays: Number(s['g:' + g] || 0), score: scoreOf[g] || 0 })) },
     achievements: C.ACHIEVEMENTS.filter(a => !a.hidden || have[a.id]).map(a => ({ id: a.id, name: a.name, desc: a.desc, icon: a.icon, xp: a.xp, unlocked: !!have[a.id], hidden: !!a.hidden })),
     hiddenLeft: C.ACHIEVEMENTS.filter(a => a.hidden && !have[a.id]).length,
     challenges: todaysChallenges(d).map(c => ({ id: c.id, title: c.title, difficulty: c.difficulty, xp: c.xp, target: c.target, progress: chProgress(c, dayH), done: !!done['done_' + c.id] })) };

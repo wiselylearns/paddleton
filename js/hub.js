@@ -18,7 +18,9 @@ const art = g => { if (g.logo) return `<img class="h-logo" src="${esc(g.logo)}" 
   const rows = g.art.icon, w = rows[0].length, h = rows.length, col = { a: g.art.from, d: g.art.to, w: '#fff' }; let r = '';
   rows.forEach((row, y) => [...row].forEach((c, x) => { if (col[c]) r += `<rect x="${x}" y="${y}" width="1" height="1" fill="${col[c]}"/>`; }));
   return `<svg viewBox="0 0 ${w} ${h}" shape-rendering="crispEdges" role="img" aria-label="${esc(g.title)}">${r}</svg>`; };
-const logo = g => g.logo ? `<img class="h-logo" src="${esc(g.logo)}" alt="${esc(g.title)}" draggable="false">` : art(g);
+const logo = g => g.logo ? `<img class="h-logo" src="${esc(g.logo)}" alt="${esc(g.title)}" data-g="${esc(g.id)}" draggable="false">` : art(g);
+// if a logo file is missing or fails to load, show the game's pixel art instead of an empty box
+addEventListener('error', e => { const i = e.target; if (i && i.tagName === 'IMG' && i.classList.contains('h-logo')) { const g = (S.games || []).find(x => x.id === i.dataset.g); if (g && g.art) i.outerHTML = `<span class="h-logo h-logo-fb">${art(Object.assign({}, g, { logo: null }))}</span>`; } }, true);
 const colors = g => `--c1:${g.art.from}66;--c2:${g.art.to}66`;
 const playable = g => !!P.views[g.id];
 const skel = (n, h) => Array.from({ length: n }, () => `<div class="h-skel" style="height:${h}px"></div>`).join('');
@@ -44,7 +46,7 @@ function homeGames() {
   if (!S.games.length) return state('No games yet', 'New games will appear here.');
   const f = S.games.find(g => g.featured) || S.games[0], rest = S.games.filter(g => g !== f);
   const card = g => `<button class="h-game" style="${colors(g)}" data-game="${g.id}"><span class="ic">${logo(g)}</span><span class="t"><b>${esc(g.title)}</b><span>${esc(g.tagline)}</span></span><span class="h-go">›</span></button>`;
-  return `<div class="h-feat" style="${colors(f)}"><span class="h-badge">Featured</span><span class="pic">${logo(f)}</span><div class="txt"><b class="h-title">${esc(f.title)}</b><span class="sub">${esc(f.tagline)}</span>
+  return `<div class="h-feat" style="${colors(f)}"><span class="h-badge">${esc(f.badge || 'Featured')}</span><span class="pic">${logo(f)}</span><div class="txt"><b class="h-title">${esc(f.title)}</b><span class="sub">${esc(f.tagline)}</span>
       <div class="grid2"><button class="h-primary" data-play="${f.id}">${playable(f) ? 'Play now' : 'Coming soon'}</button><button class="h-second" data-game="${f.id}">Details</button></div></div></div>
     <div class="h-sec"><h3>All games</h3></div><div class="plist">${[f].concat(rest).map(card).join('')}</div>`;
 }
@@ -165,6 +167,6 @@ el.addEventListener('click', e => {
   if (a === 'share') return P.share('Play Dig Breaker, Snake and more on Paddleton. Can you top the leaderboard?');
   if (a === 'sound') { P.setMuted(!P.isMuted()); b.textContent = 'Sound: ' + (P.isMuted() ? 'Off' : 'On'); }
 });
-P.views.hub = { enter() { render(); } };
+P.views.hub = { enter() { if (P.goHome) { P.goHome = false; S.tab = 'home'; S.sub = null; } render(); } };
 P.view('hub');
 })();

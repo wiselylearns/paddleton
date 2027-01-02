@@ -2,7 +2,7 @@
 // Replies to /start, remembers everyone who uses the bot (so the admin page can message them), and collects their messages in the admin inbox.
 // Env vars: BOT_TOKEN (from BotFather), WEBHOOK_SECRET (any random string you choose),
 // GAME_URL (optional, your https game URL; defaults to this deployment's own address).
-const { redis, hasRedis, tg, USERS, NAMES, SEEN, JOINED, BOARD, same, allow, logError, deletePlayer, touchCmds } = require('./_lib');
+const { redis, hasRedis, tg, USERS, NAMES, SEEN, JOINED, BOARD, UNION, same, allow, logError, deletePlayer, touchCmds } = require('./_lib');
 const { firstOf } = { firstOf: u => (u && String(u.first_name || u.username || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 32)) || '' };
 
 const INTRO = 'Welcome to Paddleton, your pixel arcade.\n\n'
@@ -45,7 +45,7 @@ module.exports = async (req, res) => {
       } else if (cmd === 'leaderboard') {
         let out = 'The leaderboard is not available right now.';
         if (store) {
-          await redis([['ZUNIONSTORE', BOARD.all, '3', BOARD.dig, BOARD.snake, BOARD.bonus]]);
+          await redis([UNION]);
           const [flat] = await redis([['ZREVRANGE', BOARD.all, '0', '9', 'WITHSCORES']]);
           const ids = flat.filter((_, i) => i % 2 === 0);
           const names = ids.length ? (await redis([['HMGET', 'names', ...ids]]))[0] : [];

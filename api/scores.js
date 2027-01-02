@@ -1,8 +1,9 @@
 // Paddleton leaderboards: one per game (dig, snake) plus a main board that adds both together. Vercel serverless function backed by Upstash Redis (REST).
 // Env vars: KV_REST_API_URL + KV_REST_API_TOKEN (or UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN),
 // and optionally BOT_TOKEN (your Telegram bot token) so Telegram players are identified securely.
-const { redis, hasRedis, telegramUser, touchCmds, BOARD, allow, day, ipOf, logError, rewardReferral } = require('./_lib');
+const { redis, hasRedis, telegramUser, touchCmds, BOARD, UNION, allow, day, ipOf, logError, rewardReferral } = require('./_lib');
 const Progress = require('./_progress/engine');
+const BlocksScoring = require('../games/blocks/scoring.js');   // the scoring numbers are shared with the game
 
 const LEVELS = 50;
 const SNAKE_MULT = { slow: 1, normal: 1.25, fast: 1.5 };   // points per bite scale with the speed the player chose
@@ -29,8 +30,8 @@ async function afterScore(who, game) {
   if (who.id.startsWith('tg:')) await rewardReferral(who.id.slice(3)).catch(() => {});
 }
 // Progression never blocks a score: any failure here is logged and the score response goes out without it.
-async function progress(who, game, body, pts, pb, rank) {
-  try { return await Progress.award(who, { game, sid: body.sid, pts, pb, rank }); } catch (e) { await logError('progress', e); return null; }
+async function progress(who, game, body, pts, pb, rank, lines) {
+  try { return await Progress.award(who, { game, sid: body.sid, pts, pb, rank, lines }); } catch (e) { await logError('progress', e); return null; }
 }
 const minute = () => Math.floor(Date.now() / 60000);
 
@@ -41,9 +42,14 @@ module.exports = async (req, res) => {
   if (!hasRedis()) return res.status(503).json({ error: 'leaderboard storage is not configured' });
   try {
     if (req.method === 'POST') {
-      const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+      let body;
+      try { body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {}); } catch (e) { return res.status(400).json({ error: 'bad request' }); }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return res.status(400).json({ error: 'bad request' });
       const who = identify(req, body); if (!who) return res.status(401).json({ error: 'unknown player' });
-      const game = body.game === 'snake' ? 'snake' : 'dig';
+      // Dig Breaker sends no game name (older clients), so a missing game still means Dig Breaker. An unknown name is refused
+      // instead of being saved as a Dig Breaker score.
+      if (body.game !== undefined && body.game !== null && !['dig', 'snake', 'blocks'].includes(body.game)) return res.status(400).json({ error: 'unknown game' });
+      const game = body.game === 'snake' ? 'snake' : body.game === 'blocks' ? 'blocks' : 'dig';
       // Abuse protection: per-player and per-network limits, bans, and a cap on brand-new guest accounts per network.
       const ip = ipOf(req);
       if (!(await allow('rl:ip:' + ip + ':' + minute(), 300, 120)) || !(await allow('rl:p:' + who.id + ':' + minute(), 20, 120))) return res.status(429).json({ error: 'slow down' });
@@ -53,6 +59,25 @@ module.exports = async (req, res) => {
       if (who.id.startsWith('tg:')) await redis(touchCmds(who)).catch(() => {});   // remember them so the bot can message them
       const name = ov || (who.id.startsWith('tg:') ? who.name : (cleanName(body.name) || who.name));
       const secs = Number(body.secs);
+      if (game === 'blocks') {
+        // Block Drop: one endless run. The leaderboard keeps each player's best single run.
+        const score = Number(body.score), lines = Number(body.lines), pieces = Number(body.pieces), t = Math.round(secs);
+        const bad = why => res.status(400).json({ error: 'bad score', reason: why });
+        if (![score, lines, pieces, t].every(Number.isInteger)) return bad('score, lines, pieces and secs must be whole numbers');
+        if (pieces < 4 || pieces > 30000 || lines < 0 || lines > 3000 || score < 1 || score > 5000000 || t < 5 || t > 14400) return bad('score, lines, pieces or time is out of range');
+        // The same limits a real game obeys: at most ~6 pieces a second, at most 4 lines per 10 cells, and a score no run can exceed.
+        if (pieces > t * 6 + 6) return bad('too many pieces for the time played');
+        if (lines * 10 > pieces * 4) return bad('too many lines for the pieces played');
+        if (score > BlocksScoring.maxScore(lines, pieces)) return bad('score is higher than these lines and pieces can earn');
+        const [old] = await redis([['ZSCORE', BOARD.blocks, who.id]]);
+        const pb = old !== null && score > Number(old);
+        // GT: only raise the stored best, so two runs finishing at the same moment can never overwrite a higher score with a lower one.
+        await redis([['ZADD', BOARD.blocks, 'GT', String(score), who.id], ['HSET', 'names', who.id, name]]);
+        const [stored, rank] = await redis([['ZSCORE', BOARD.blocks, who.id], ['ZREVRANK', BOARD.blocks, who.id]]);
+        const best = stored === null ? score : Number(stored);
+        await afterScore(who, 'blocks');
+        return res.status(200).json({ rank: rank + 1, total: best, score, best, progress: score >= 300 ? await progress(who, 'blocks', body, score, pb, rank + 1, lines) : null });
+      }
       if (game === 'snake') {
         let field, pts;
         if (body.mode === 'level') {
@@ -102,6 +127,7 @@ module.exports = async (req, res) => {
       // Restores a player's saved scores when the device has forgotten them (cleared storage, new phone).
       if (wantBests) {
         if (!who) return res.status(200).json({ bests: {} });
+        if (g === 'blocks') { const [b] = await redis([['ZSCORE', BOARD.blocks, who.id]]); return res.status(200).json({ bests: { best: b === null ? 0 : Number(b) } }); }
         const [fl] = await redis([['HGETALL', (g === 'snake' ? 'sbest:' : 'best:') + who.id]]);
         const bests = {}; for (let i = 0; i < fl.length; i += 2) bests[fl[i]] = Number(fl[i + 1]);
         return res.status(200).json({ bests });
@@ -111,7 +137,7 @@ module.exports = async (req, res) => {
       let hit = topCache[key];
       if (!hit || Date.now() - hit.at > TOP_TTL) {
         // The main board is rebuilt from the game boards, so old scores carry over automatically (bonus = referral points).
-        if (key === BOARD.all) await redis([['ZUNIONSTORE', BOARD.all, '3', BOARD.dig, BOARD.snake, BOARD.bonus]]);
+        if (key === BOARD.all) await redis([UNION]);
         const [flat] = await redis([['ZREVRANGE', key, '0', '99', 'WITHSCORES']]);
         const ids = flat.filter((_, i) => i % 2 === 0);
         const names = ids.length ? (await redis([['HMGET', 'names', ...ids]]))[0] : [];

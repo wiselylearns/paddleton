@@ -1,6 +1,7 @@
 {
   "cleanUrls": true,
   "functions": {
+    "api/scores.js": { "includeFiles": "games/blocks/scoring.js" },
     "api/broadcast.js": { "maxDuration": 30 },
     "api/admin.js": { "maxDuration": 30 },
     "api/cron.js": { "maxDuration": 30 }

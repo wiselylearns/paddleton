@@ -1,7 +1,7 @@
 // Everything tunable about progression lives here. Add a game, level, achievement or challenge by editing this file only.
 const num = (k, d) => (Number(process.env[k]) > 0 ? Number(process.env[k]) : d);
 
-const GAMES = ['dig', 'snake'];                       // add new game ids here ("play every game" and "different game" use this)
+const GAMES = ['dig', 'snake', 'blocks'];                       // add new game ids here ("play every game" and "different game" use this)
 
 const XP = {                                          // XP per activity (override with env vars if you like)
   session: num('XP_SESSION', 10),                     // a validated level clear
@@ -16,21 +16,24 @@ const LEVELS = [                                      // cumulative XP needed. A
 ];
 const BEYOND = num('LEVEL_BEYOND', 1500);             // past the table, every further level costs this much and is called "Legend N"
 
-// cond types: plays {n} | games_all | pbs {n} | streak {n} | rank {max}
+// cond types: plays {n} | games_all | pbs {n} | streak {n} | rank {max} | lines {n} (Block Drop lines, all time)
 const ACHIEVEMENTS = [
   { id: 'first_steps', name: 'First Steps', desc: 'Complete your first game.', icon: '★', xp: 50, cond: { type: 'plays', n: 1 } },
   { id: 'explorer', name: 'Explorer', desc: 'Play every game on Paddleton.', icon: '◆', xp: 50, cond: { type: 'games_all' } },
   { id: 'record_breaker', name: 'Record Breaker', desc: 'Beat your personal best on a level.', icon: '▲', xp: 50, cond: { type: 'pbs', n: 1 } },
   { id: 'dedicated', name: 'Dedicated', desc: 'Play on three days in a row.', icon: '●', xp: 50, cond: { type: 'streak', n: 3 } },
   { id: 'competitor', name: 'Competitor', desc: 'Reach the top 50 on a game leaderboard.', icon: '♛', xp: 50, cond: { type: 'rank', max: num('ACH_RANK', 50) } },
+  { id: 'line_cleaner', name: 'Line Cleaner', desc: 'Clear 100 lines in Block Drop.', icon: '▤', xp: 50, cond: { type: 'lines', n: 100 } },
   { id: 'marathon', name: 'Marathon', desc: 'Complete 50 games.', icon: '✦', xp: 50, hidden: true, cond: { type: 'plays', n: 50 } },
 ];
 
-// type: plays (levels cleared today) | pbs (personal bests today) | score (points earned today) | games (different games today)
+// type: plays (levels cleared today) | pbs (personal bests today) | score (points earned today) | games (different games today) | lines (Block Drop lines today)
 const CHALLENGES = [
   { id: 'e_play2', difficulty: 'easy', xp: 20, title: 'Play any game twice', type: 'plays', target: 2 },
   { id: 'e_play3', difficulty: 'easy', xp: 20, title: 'Clear 3 levels', type: 'plays', target: 3 },
-  { id: 'm_both', difficulty: 'medium', xp: 30, title: 'Play both games', type: 'games', target: 2 },
+  { id: 'm_both', difficulty: 'medium', xp: 30, title: 'Play two different games', type: 'games', target: 2 },
+  { id: 'e_lines', difficulty: 'easy', xp: 20, title: 'Clear 10 lines in Block Drop', type: 'lines', target: 10 },
+  { id: 'm_lines', difficulty: 'medium', xp: 30, title: 'Clear 25 lines in Block Drop', type: 'lines', target: 25 },
   { id: 'm_score', difficulty: 'medium', xp: 30, title: 'Earn 3,000 points today', type: 'score', target: 3000 },
   { id: 'h_pb', difficulty: 'hard', xp: 40, title: 'Beat a personal best', type: 'pbs', target: 1 },
   { id: 'h_score', difficulty: 'hard', xp: 40, title: 'Earn 8,000 points today', type: 'score', target: 8000 },

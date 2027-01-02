@@ -115,3 +115,6 @@
 
 .h-av.photo{background:var(--panel-2);font-size:0}
 .h-av.photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%}
+
+.h-logo-fb{position:relative;display:block;background:#222531;box-sizing:border-box;overflow:hidden}
+.h-logo-fb svg{position:absolute;left:14%;top:14%;width:72%;height:72%;display:block}

@@ -15,8 +15,8 @@ module.exports = async (req, res) => {
       const ref = String(body.ref || '');
       if (!/^\d{3,15}$/.test(ref) || ref === me) return res.status(200).json({ ok: false });
       // Only brand-new players count: no scores yet, and the inviter must really be one of our players.
-      const [dig, snake, inviter] = await redis([['ZSCORE', BOARD.dig, 'tg:' + me], ['ZSCORE', BOARD.snake, 'tg:' + me], ['SISMEMBER', 'tgusers', ref]]);
-      if (dig !== null || snake !== null || !inviter) return res.status(200).json({ ok: false });
+      const [dig, snake, blocks, inviter] = await redis([['ZSCORE', BOARD.dig, 'tg:' + me], ['ZSCORE', BOARD.snake, 'tg:' + me], ['ZSCORE', BOARD.blocks, 'tg:' + me], ['SISMEMBER', 'tgusers', ref]]);
+      if (dig !== null || snake !== null || blocks !== null || !inviter) return res.status(200).json({ ok: false });
       const [set] = await redis([['HSETNX', 'refby', me, ref]]);
       return res.status(200).json({ ok: set === 1 });
     }

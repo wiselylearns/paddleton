@@ -103,7 +103,7 @@ th{color:var(--mute);font-weight:500}
     <section data-tab="players" class="tabpane" hidden>
       <div class="card">
         <h2>Leaderboard moderation</h2>
-        <div class="row"><select id="bgame" style="flex:1"><option value="all">All games</option><option value="dig">Dig Breaker</option><option value="snake">Snake</option></select><button class="alt" id="bload">Load top 100</button></div>
+        <div class="row"><select id="bgame" style="flex:1"><option value="all">All games</option><option value="dig">Dig Breaker</option><option value="snake">Snake</option><option value="blocks">Block Drop</option></select><button class="alt" id="bload">Load top 100</button></div>
         <div class="row"><input id="fq" type="text" placeholder="Find a player by name or id" style="flex:1"><button class="alt" id="fgo">Find</button></div>
         <p class="note" id="pmsg"></p>
         <div class="list" id="plist"></div>
@@ -269,7 +269,7 @@ $('sched').onclick = async () => {
 
 /* ---------- players ---------- */
 function playerRow(r, withRank) {
-  return `<div class="item" data-id="${esc(r.id)}" data-name="${esc(r.name)}"><div class="top"><b>${withRank ? '#' + r.rank + ' ' : ''}${esc(r.name)} ${r.banned ? '<span class="tag bad">banned</span>' : ''}</b><span>${r.score !== undefined ? fmtNum(r.score) : 'Dig ' + fmtNum(r.dig) + ' · Snake ' + fmtNum(r.snake)}</span></div>
+  return `<div class="item" data-id="${esc(r.id)}" data-name="${esc(r.name)}"><div class="top"><b>${withRank ? '#' + r.rank + ' ' : ''}${esc(r.name)} ${r.banned ? '<span class="tag bad">banned</span>' : ''}</b><span>${r.score !== undefined ? fmtNum(r.score) : 'Dig ' + fmtNum(r.dig) + ' · Snake ' + fmtNum(r.snake) + ' · Blocks ' + fmtNum(r.blocks || 0)}</span></div>
     <div class="note">${esc(r.id)}</div>
     <div class="row"><button class="alt sm" data-a="xp">XP</button><button class="alt sm" data-a="rename">Rename</button><button class="alt sm" data-a="${r.banned ? 'unban' : 'ban'}">${r.banned ? 'Unban' : 'Ban'}</button><button class="danger sm" data-a="delete">Delete</button></div></div>`;
 }
@@ -298,8 +298,8 @@ $('plist').onclick = async e => {
 async function loadStats() {
   const s = await api('stats'), c = (n, l) => `<div class="stat"><b>${fmtNum(n)}</b><span>${l}</span></div>`;
   $('sgrid').innerHTML = c(s.users, 'players who can be messaged') + c(s.active1, 'active in 24 h') + c(s.active7, 'active in 7 days') + c(s.active30, 'active in 30 days') + c(s.new7, 'new in 7 days') + c(s.new30, 'new in 30 days')
-    + c(s.digPlayers, 'Dig Breaker players') + c(s.snakePlayers, 'Snake players') + c(s.referrals, 'friends invited (' + s.referrers + ' inviters)') + c(s.blocked || 0, 'blocked the bot') + c(s.banned, 'banned') + c(s.inbox, 'messages in inbox') + c(s.broadcasts, 'broadcasts sent');
-  $('stable').innerHTML = '<tr><th>Day</th><th>New</th><th>Dig clears</th><th>Snake clears</th></tr>' + s.days.slice().reverse().map(d => `<tr><td>${d.day.slice(5)}</td><td>${d.joined}</td><td>${d.dig}</td><td>${d.snake}</td></tr>`).join('');
+    + c(s.digPlayers, 'Dig Breaker players') + c(s.snakePlayers, 'Snake players') + c(s.blocksPlayers || 0, 'Block Drop players') + c(s.referrals, 'friends invited (' + s.referrers + ' inviters)') + c(s.blocked || 0, 'blocked the bot') + c(s.banned, 'banned') + c(s.inbox, 'messages in inbox') + c(s.broadcasts, 'broadcasts sent');
+  $('stable').innerHTML = '<tr><th>Day</th><th>New</th><th>Dig clears</th><th>Snake clears</th><th>Block Drop runs</th></tr>' + s.days.slice().reverse().map(d => `<tr><td>${d.day.slice(5)}</td><td>${d.joined}</td><td>${d.dig}</td><td>${d.snake}</td><td>${d.blocks || 0}</td></tr>`).join('');
 }
 async function loadBlocked() {
   const r = await api('blocked');

@@ -67,6 +67,7 @@ js/hub.js             the first screen: game list + main leaderboard
 games/dig/            Dig Breaker (config, themes, 50 levels, engine)
 games/snake/levels.js  Snake: 20 levels (obstacles, gates)
 games/snake/snake.js  Snake engine and menus
+games/blocks/blocks.js  Block Drop (falling blocks) engine and menus
 api/scores.js         leaderboards (Upstash Redis): dig, snake and all games
 api/telegram.js       bot webhook (/start reply, saves users)
 api/broadcast.js      sends a message to saved users (admin only)
@@ -134,3 +135,18 @@ To add a game:
 3. Add the game's code and a `<div id="yourid" class="view" hidden>` in `index.html`, and register `Paddle.views.yourid`.
 
 A game listed in the registry but without a client view shows "Coming soon" instead of launching.
+
+
+## Block Drop (third game)
+- Game id `blocks`, leaderboard `lb:blocks` (best single run per player). Included in the `UNION` list in `api/_lib.js`; add future game boards there.
+- The server checks each run: pieces, lines, score and time must be plausible (`api/scores.js`). Client scores can never be fully trusted.
+- Rename it in `api/_games.js` and the strings in `games/blocks/blocks.js`. Logo: `games/blocks/logo.png`.
+- Opening Block Drop starts a run straight away (3-2-1). Pause has Restart, the Block Drop menu and Main menu. Telegram's Back button pauses, and pressing it again leaves.
+- Any run you quit, restart or leave is submitted like a game over. Failed submissions are kept on the device and retried (same run id, so nothing pays twice).
+- Progression: the server counts Block Drop lines. Challenges "Clear 10 / 25 lines in Block Drop" and the achievement "Line Cleaner" (100 lines) live in `api/_progress/config.js`.
+- Piece colours are Paddleton's own palette (`COLORS` in `games/blocks/blocks.js`).
+
+### Block Drop update notes
+- Scoring numbers live in ONE file, `games/blocks/scoring.js` (CONFIG). The game and the server check both load it. Line clears are 120/320/550/900 x level, plus a combo bonus (50 x combo x level, the combo count stops at 5, `comboCap`) and x1.5 for a 4-line clear right after another 4-line clear.
+- Featured game: one setting, `FEATURED` at the top of `api/_games.js` (`{ id, badge }`). It moves that game to the top and gives it the hero card and badge.
+- Reduced motion (device setting): no shake, flashing or particles; popups fade. Haptics stay.

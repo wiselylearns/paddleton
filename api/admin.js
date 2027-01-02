@@ -1,6 +1,6 @@
 // Everything the /admin page needs besides sending: stats, player moderation, inbox, scheduling, seasons, export, bot setup, error log.
 // One password-protected endpoint; the page sends { action, ... }.
-const { redis, tg, adminAuth, USERS, NAMES, SEEN, JOINED, BOARD, REF_BONUS, WELCOME_BONUS, REF_MAX, day, logError, deletePlayer, clearScores, validContent, sendOne, sendMany, SEGMENTS, nameOf } = require('./_lib');
+const { redis, tg, adminAuth, USERS, NAMES, SEEN, JOINED, BOARD, UNION, REF_BONUS, WELCOME_BONUS, REF_MAX, day, logError, deletePlayer, clearScores, validContent, sendOne, sendMany, SEGMENTS, nameOf } = require('./_lib');
 
 const Progress = require('./_progress/engine');
 const PID = /^(tg|g):[A-Za-z0-9]{1,40}$/;
@@ -12,7 +12,7 @@ const content = b => ({ text: String(b.text || ''), button: b.button || '', btnT
 
 async function board(game, limit) {
   const key = BOARD[game] || BOARD.all;
-  if (key === BOARD.all) await redis([['ZUNIONSTORE', BOARD.all, '3', BOARD.dig, BOARD.snake, BOARD.bonus]]);
+  if (key === BOARD.all) await redis([UNION]);
   const [flat] = await redis([['ZREVRANGE', key, '0', String(limit - 1), 'WITHSCORES']]);
   const rows = pairs(flat); const ids = rows.map(r => r[0]);
   if (!ids.length) return [];
@@ -37,14 +37,14 @@ module.exports = async (req, res) => {
     /* ---------- stats ---------- */
     if (b.action === 'stats') {
       const days = Array.from({ length: 14 }, (_, i) => day(now - (13 - i) * 864e5));
-      const [users, a1, a7, a30, joinedFlat, digN, snN, banned, inbox, bc, refVals, blockedN, ...clears] = await redis([
+      const [users, a1, a7, a30, joinedFlat, digN, snN, blN, banned, inbox, bc, refVals, blockedN, ...clears] = await redis([
         ['SCARD', USERS], ['ZCOUNT', SEEN, String(now - 864e5), '+inf'], ['ZCOUNT', SEEN, String(now - 7 * 864e5), '+inf'], ['ZCOUNT', SEEN, String(now - 30 * 864e5), '+inf'],
-        ['HVALS', JOINED], ['ZCARD', BOARD.dig], ['ZCARD', BOARD.snake], ['SCARD', 'banned'], ['ZCARD', 'inboxz'], ['LLEN', 'bchist'], ['HVALS', 'refcounts'], ['HLEN', 'blocked'],
-        ...days.map(d => ['GET', 'stat:clears:dig:' + d]), ...days.map(d => ['GET', 'stat:clears:snake:' + d])]);
+        ['HVALS', JOINED], ['ZCARD', BOARD.dig], ['ZCARD', BOARD.snake], ['ZCARD', BOARD.blocks], ['SCARD', 'banned'], ['ZCARD', 'inboxz'], ['LLEN', 'bchist'], ['HVALS', 'refcounts'], ['HLEN', 'blocked'],
+        ...days.map(d => ['GET', 'stat:clears:dig:' + d]), ...days.map(d => ['GET', 'stat:clears:snake:' + d]), ...days.map(d => ['GET', 'stat:clears:blocks:' + d])]);
       const joined = joinedFlat.map(Number), perDay = {}; joined.forEach(t => { const d = day(t); perDay[d] = (perDay[d] || 0) + 1; });
       return ok(res, { users, active1: a1, active7: a7, active30: a30, new7: joined.filter(t => t >= now - 7 * 864e5).length, new30: joined.filter(t => t >= now - 30 * 864e5).length,
-        digPlayers: digN, snakePlayers: snN, banned, blocked: blockedN, inbox, broadcasts: bc, referrals: refVals.reduce((a, v) => a + Number(v), 0), referrers: refVals.length,
-        days: days.map((d, i) => ({ day: d, joined: perDay[d] || 0, dig: Number(clears[i] || 0), snake: Number(clears[14 + i] || 0) })) });
+        digPlayers: digN, snakePlayers: snN, blocksPlayers: blN, banned, blocked: blockedN, inbox, broadcasts: bc, referrals: refVals.reduce((a, v) => a + Number(v), 0), referrers: refVals.length,
+        days: days.map((d, i) => ({ day: d, joined: perDay[d] || 0, dig: Number(clears[i] || 0), snake: Number(clears[14 + i] || 0), blocks: Number(clears[28 + i] || 0) })) });
     }
 
     /* ---------- who blocked the bot ---------- */
@@ -62,8 +62,8 @@ module.exports = async (req, res) => {
       const q = String(b.q || '').trim().toLowerCase(); if (q.length < 2) return bad(res, 'Type at least 2 characters.');
       const [flat] = await redis([['HGETALL', 'names']]);
       const rows = []; for (let i = 0; i < flat.length && rows.length < 25; i += 2) if (String(flat[i + 1]).toLowerCase().includes(q) || String(flat[i]).toLowerCase().includes(q)) rows.push({ id: flat[i], name: flat[i + 1] });
-      const info = rows.length ? await redis(rows.flatMap(r => [['ZSCORE', BOARD.dig, r.id], ['ZSCORE', BOARD.snake, r.id], ['SISMEMBER', 'banned', r.id]])) : [];
-      return ok(res, { rows: rows.map((r, i) => ({ id: r.id, name: r.name, dig: Number(info[i * 3] || 0), snake: Number(info[i * 3 + 1] || 0), banned: info[i * 3 + 2] === 1 })) });
+      const info = rows.length ? await redis(rows.flatMap(r => [['ZSCORE', BOARD.dig, r.id], ['ZSCORE', BOARD.snake, r.id], ['ZSCORE', BOARD.blocks, r.id], ['SISMEMBER', 'banned', r.id]])) : [];
+      return ok(res, { rows: rows.map((r, i) => ({ id: r.id, name: r.name, dig: Number(info[i * 4] || 0), snake: Number(info[i * 4 + 1] || 0), blocks: Number(info[i * 4 + 2] || 0), banned: info[i * 4 + 3] === 1 })) });
     }
     if (['delete', 'ban', 'unban', 'rename'].includes(b.action)) {
       const id = String(b.id || ''); if (!PID.test(id)) return bad(res, 'Unknown player id.');
@@ -127,10 +127,10 @@ module.exports = async (req, res) => {
     if (b.action === 'seasons') { const [l] = await redis([['LRANGE', 'seasons', '0', '19']]); return ok(res, { seasons: l.map(x => { try { return JSON.parse(x); } catch (e) { return null; } }).filter(Boolean) }); }
     if (b.action === 'season_end') {
       if (b.confirm !== 'RESET') return bad(res, 'Type RESET to confirm.');
-      await redis([['ZUNIONSTORE', BOARD.all, '3', BOARD.dig, BOARD.snake, BOARD.bonus]]);
-      const all = await ranking(BOARD.all, 10), dig = await ranking(BOARD.dig, 10), snake = await ranking(BOARD.snake, 10);
+      await redis([UNION]);
+      const all = await ranking(BOARD.all, 10), dig = await ranking(BOARD.dig, 10), snake = await ranking(BOARD.snake, 10), blocks = await ranking(BOARD.blocks, 10);
       const name = String(b.name || '').slice(0, 40) || 'Season ' + day();
-      await redis([['LPUSH', 'seasons', JSON.stringify({ ts: now, name, all, dig, snake })], ['LTRIM', 'seasons', '0', '49']]);
+      await redis([['LPUSH', 'seasons', JSON.stringify({ ts: now, name, all, dig, snake, blocks })], ['LTRIM', 'seasons', '0', '49']]);
       let reward = null;
       const topN = Math.max(0, Math.min(50, Number(b.topN) || 0)), c = content({ text: b.rewardText, button: b.rewardPlay ? 'play' : '' });
       if (topN && String(b.rewardText || '').trim()) {
@@ -140,24 +140,24 @@ module.exports = async (req, res) => {
         reward = await sendMany(winners.map((w, i) => ({ id: w.id.slice(3), name: nm[i] || w.name, rank: w.rank, points: w.score.toLocaleString('en-US') })), c, host, 22000);
       }
       // wipe the boards and each player's saved per-level bests
-      const [d, s, bo] = await redis([['ZRANGE', BOARD.dig, '0', '-1'], ['ZRANGE', BOARD.snake, '0', '-1'], ['ZRANGE', BOARD.bonus, '0', '-1']]);
-      const players = [...new Set([...d, ...s, ...bo])];
+      const [d, s, bo, bl] = await redis([['ZRANGE', BOARD.dig, '0', '-1'], ['ZRANGE', BOARD.snake, '0', '-1'], ['ZRANGE', BOARD.bonus, '0', '-1'], ['ZRANGE', BOARD.blocks, '0', '-1']]);
+      const players = [...new Set([...d, ...s, ...bo, ...bl])];
       for (const part of chunk(players, 250)) await redis(part.flatMap(id => [['DEL', 'best:' + id], ['DEL', 'sbest:' + id]]));
-      await redis([['DEL', BOARD.dig], ['DEL', BOARD.snake], ['DEL', BOARD.bonus], ['DEL', BOARD.all]]);
+      await redis([['DEL', BOARD.dig], ['DEL', BOARD.snake], ['DEL', BOARD.blocks], ['DEL', BOARD.bonus], ['DEL', BOARD.all]]);
       return ok(res, { name, players: players.length, reward });
     }
 
     /* ---------- export (backup) ---------- */
     if (b.action === 'export') {
-      const [users, bannedList, seasons, refby, refc, namesFlat, seenFlat, joinedFlat, dig, snake, bonus] = await redis([['SMEMBERS', USERS], ['SMEMBERS', 'banned'], ['LRANGE', 'seasons', '0', '-1'], ['HGETALL', 'refby'], ['HGETALL', 'refcounts'],
-        ['HGETALL', 'names'], ['ZRANGE', SEEN, '0', '-1', 'WITHSCORES'], ['HGETALL', JOINED], ['ZRANGE', BOARD.dig, '0', '-1', 'WITHSCORES'], ['ZRANGE', BOARD.snake, '0', '-1', 'WITHSCORES'], ['ZRANGE', BOARD.bonus, '0', '-1', 'WITHSCORES']]);
+      const [users, bannedList, seasons, refby, refc, namesFlat, seenFlat, joinedFlat, dig, snake, bonus, blocks] = await redis([['SMEMBERS', USERS], ['SMEMBERS', 'banned'], ['LRANGE', 'seasons', '0', '-1'], ['HGETALL', 'refby'], ['HGETALL', 'refcounts'],
+        ['HGETALL', 'names'], ['ZRANGE', SEEN, '0', '-1', 'WITHSCORES'], ['HGETALL', JOINED], ['ZRANGE', BOARD.dig, '0', '-1', 'WITHSCORES'], ['ZRANGE', BOARD.snake, '0', '-1', 'WITHSCORES'], ['ZRANGE', BOARD.bonus, '0', '-1', 'WITHSCORES'], ['ZRANGE', BOARD.blocks, '0', '-1', 'WITHSCORES']]);
       const names = Object.fromEntries(pairs2(namesFlat)), seen = Object.fromEntries(pairs(seenFlat)), joined = Object.fromEntries(pairs(joinedFlat));
       const digRows = pairs(dig), snRows = pairs(snake);
       const bests = { dig: {}, snake: {} };
       for (const part of chunk(digRows.map(r => r[0]), 250)) { const r = await redis(part.map(id => ['HGETALL', 'best:' + id])); part.forEach((id, i) => { bests.dig[id] = Object.fromEntries(pairs(r[i])); }); }
       for (const part of chunk(snRows.map(r => r[0]), 250)) { const r = await redis(part.map(id => ['HGETALL', 'sbest:' + id])); part.forEach((id, i) => { bests.snake[id] = Object.fromEntries(pairs(r[i])); }); }
       return ok(res, { exportedAt: new Date(now).toISOString(), users: users.map(id => ({ id, name: names['tg:' + id] || '', joined: joined[id] || null, seen: seen[id] || null })),
-        boards: { dig: digRows, snake: snRows, bonus: pairs(bonus) }, bests, banned: bannedList, seasons: seasons.map(x => { try { return JSON.parse(x); } catch (e) { return null; } }), referredBy: Object.fromEntries(pairs2(refby)), referralCounts: Object.fromEntries(pairs(refc)) });
+        boards: { dig: digRows, snake: snRows, blocks: pairs(blocks), bonus: pairs(bonus) }, bests, banned: bannedList, seasons: seasons.map(x => { try { return JSON.parse(x); } catch (e) { return null; } }), referredBy: Object.fromEntries(pairs2(refby)), referralCounts: Object.fromEntries(pairs(refc)) });
     }
 
     /* ---------- errors and bot setup ---------- */

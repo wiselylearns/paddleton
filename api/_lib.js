@@ -30,7 +30,9 @@ const USERS = 'tgusers';     // set: telegram chat ids that can be messaged
 const NAMES = 'tgnames';     // hash: chat id -> first name (for {name} in messages)
 const SEEN = 'tgseen';       // zset: chat id -> last time they used the bot or game
 const JOINED = 'tgjoined';   // hash: chat id -> first time we saw them
-const BOARD = { dig: 'lb', snake: 'lb:snake', bonus: 'lb:bonus', all: 'lb:all' };
+const BOARD = { dig: 'lb', snake: 'lb:snake', blocks: 'lb:blocks', bonus: 'lb:bonus', all: 'lb:all' };
+// The main board is rebuilt from every game board plus referral bonus points. Add new game boards to this list.
+const UNION = ['ZUNIONSTORE', BOARD.all, '4', BOARD.dig, BOARD.snake, BOARD.blocks, BOARD.bonus];
 const REF_BONUS = Number(process.env.REF_BONUS || 500), WELCOME_BONUS = Number(process.env.WELCOME_BONUS || 250), REF_MAX = Number(process.env.REF_MAX || 50);
 
 const day = (t = Date.now()) => new Date(t).toISOString().slice(0, 10);
@@ -64,6 +66,9 @@ function telegramUser(initData) {
   const params = new URLSearchParams(initData);
   const hash = params.get('hash'); if (!hash) return null;
   params.delete('hash');
+  // Bot API 8.0 added a `signature` field (for third-party checks). Telegram does not include it in the hash,
+  // so it must be left out here too, otherwise every Telegram player fails the check and is treated as a guest.
+  params.delete('signature');
   const check = [...params.entries()].map(([k, v]) => k + '=' + v).sort().join('\n');
   const secret = crypto.createHmac('sha256', 'WebAppData').update(BOT_TOKEN).digest();
   const calc = crypto.createHmac('sha256', secret).update(check).digest('hex');
@@ -80,7 +85,7 @@ const touchCmds = who => who && who.id.startsWith('tg:') ? [['SADD', USERS, who.
 
 /* ---------- player data ---------- */
 // Removes a player's scores from every board. `id` looks like "tg:123" or "g:abcdef".
-const clearScoresCmds = id => [['ZREM', BOARD.dig, id], ['ZREM', BOARD.snake, id], ['ZREM', BOARD.bonus, id], ['ZREM', BOARD.all, id], ['DEL', 'best:' + id], ['DEL', 'sbest:' + id]];
+const clearScoresCmds = id => [['ZREM', BOARD.dig, id], ['ZREM', BOARD.snake, id], ['ZREM', BOARD.blocks, id], ['ZREM', BOARD.bonus, id], ['ZREM', BOARD.all, id], ['DEL', 'best:' + id], ['DEL', 'sbest:' + id]];
 async function clearScores(id) { await redis(clearScoresCmds(id)); }
 // Removes everything we hold about a player (used for "delete my data" and the admin Delete button).
 async function deletePlayer(id) {
@@ -160,15 +165,15 @@ async function segmentPeople(segment) {
   } else if (segment === 'new7') {
     const [fl] = await redis([['HGETALL', JOINED]]); const j = {}; for (let i = 0; i < fl.length; i += 2) j[fl[i]] = Number(fl[i + 1]);
     keep = ids.filter(i => (j[i] || 0) >= now - wk);
-  } else if (segment === 'dig' || segment === 'snake' || segment === 'noplay') {
-    const [d, s] = await redis([['ZRANGE', BOARD.dig, '0', '-1'], ['ZRANGE', BOARD.snake, '0', '-1']]);
-    const dd = new Set(d), ss = new Set(s);
-    keep = ids.filter(i => segment === 'dig' ? dd.has('tg:' + i) : segment === 'snake' ? ss.has('tg:' + i) : !dd.has('tg:' + i) && !ss.has('tg:' + i));
+  } else if (segment === 'dig' || segment === 'snake' || segment === 'blocks' || segment === 'noplay') {
+    const [d, s, bl] = await redis([['ZRANGE', BOARD.dig, '0', '-1'], ['ZRANGE', BOARD.snake, '0', '-1'], ['ZRANGE', BOARD.blocks, '0', '-1']]);
+    const dd = new Set(d), ss = new Set(s), bb = new Set(bl);
+    keep = ids.filter(i => segment === 'dig' ? dd.has('tg:' + i) : segment === 'snake' ? ss.has('tg:' + i) : segment === 'blocks' ? bb.has('tg:' + i) : !dd.has('tg:' + i) && !ss.has('tg:' + i) && !bb.has('tg:' + i));
   }
   const names = await nameOf(keep);
   return keep.map((id, i) => ({ id, name: names[i] }));
 }
-const SEGMENTS = { all: 'Everyone', active7: 'Active in the last 7 days', inactive7: 'Not seen for 7+ days', new7: 'New in the last 7 days', dig: 'Players of Dig Breaker', snake: 'Players of Snake', noplay: 'Started the bot but never played' };
+const SEGMENTS = { all: 'Everyone', active7: 'Active in the last 7 days', inactive7: 'Not seen for 7+ days', new7: 'New in the last 7 days', dig: 'Players of Dig Breaker', snake: 'Players of Snake', blocks: 'Players of Block Drop', noplay: 'Started the bot but never played' };
 
-module.exports = { telegramUser, touchCmds, redis, hasRedis, tg, sleep, USERS, NAMES, SEEN, JOINED, BOARD, REF_BONUS, WELCOME_BONUS, REF_MAX, day, ipOf, allow, logError, same, adminAuth,
+module.exports = { UNION, telegramUser, touchCmds, redis, hasRedis, tg, sleep, USERS, NAMES, SEEN, JOINED, BOARD, REF_BONUS, WELCOME_BONUS, REF_MAX, day, ipOf, allow, logError, same, adminAuth,
   clearScores, deletePlayer, rewardReferral, toHtml, fill, validContent, render, sendOne, sendMany, nameOf, segmentPeople, SEGMENTS };
